@@ -1,5 +1,5 @@
 {
-  "leeovery/ledger": {
+  "leeovery/agentic-workflows": {
     "ref": "v0.9.3",
     "commit": "dcc51cab8c1b4f8951acaa57f693ece34cd73723",
     "files": [
@@ -42,7 +42,7 @@
       ".claude/agents/ledger-test-surface.md"
     ],
     "type": "pack",
-    "cloneUrl": "https://github.com/leeovery/ledger.git",
+    "cloneUrl": "https://github.com/leeovery/agentic-workflows.git",
     "installedAt": "2026-11-26T13:58:07.609Z",
     "constraint": "^0.9.0"
   }
