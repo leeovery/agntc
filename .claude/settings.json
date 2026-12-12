@@ -5,15 +5,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/ledger-engine/scripts/engine.cjs\" session cleanup"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" session cleanup",
+            "timeout": 10
           },
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/ledger-engine/scripts/engine.cjs\" presence cleanup"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" presence cleanup",
+            "timeout": 10
           },
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/ledger-engine/scripts/engine.cjs\" conversation end"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" conversation end",
+            "timeout": 10
           }
         ]
       }
@@ -24,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/ledger-engine/scripts/engine.cjs\" session resume"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" session resume"
           }
         ]
       }
@@ -35,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/ledger-engine/scripts/engine.cjs\" layout guard"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" layout guard"
           }
         ]
       },
@@ -44,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/ledger-engine/scripts/engine.cjs\" brief guard"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" brief guard"
           }
         ]
       },
@@ -53,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/ledger-engine/scripts/engine.cjs\" shell guard"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" shell guard"
           }
         ]
       }
