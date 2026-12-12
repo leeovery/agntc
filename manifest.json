@@ -87,5 +87,8 @@
   },
   "github_squash": {
     "status": "set"
+  },
+  "github_rule": {
+    "status": "set"
   }
 }
