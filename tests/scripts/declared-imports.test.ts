@@ -342,6 +342,8 @@ describe("scripts/declared-imports.mjs", () => {
 		}
 
 		expect(links).toContain("design/x");
+		expect(links).toContain(".ledger/x");
+		expect(links).toContain(".ledger.toml");
 		expect(await check(root)).toEqual(PASSED);
 	});
 

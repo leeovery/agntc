@@ -3,8 +3,9 @@
 # The release's gate, mint's pre_tag: passes the commit at HEAD when
 # scripts/gate has recorded its tree as passing every gate, or the tree of a
 # commit before it from which only inert paths have changed: the README,
-# CLAUDE.md, CHANGELOG.md and .mint.toml at the root, and design/, art/,
-# demo/, .workflows/, .claude/, .tick/ and .agntc/, which no gate reads
+# CLAUDE.md, CHANGELOG.md, .mint.toml and .ledger.toml at the root, and
+# design/, art/, demo/, .workflows/, .ledger/, .claude/, .tick/ and .agntc/,
+# which no gate reads
 # (tsc reads src/ and tests/, tsup bundles what src/cli.ts imports, and
 # vitest runs only tests/). That holds only while src/ and tests/ never read,
 # import or link to an inert path; scripts/declared-imports.mjs refuses an
@@ -44,7 +45,7 @@ judged=$(git rev-parse "$judged_commit^{tree}")
 # path with unusual characters, which then matches none of these.
 inert() {
 	case $1 in
-	README.md | CLAUDE.md | CHANGELOG.md | .mint.toml | design/* | art/* | demo/* | .workflows/* | .claude/* | .tick/* | .agntc/*) return 0 ;;
+	README.md | CLAUDE.md | CHANGELOG.md | .mint.toml | .ledger.toml | design/* | art/* | demo/* | .workflows/* | .ledger/* | .claude/* | .tick/* | .agntc/*) return 0 ;;
 	esac
 	return 1
 }

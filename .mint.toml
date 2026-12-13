@@ -9,6 +9,8 @@ diff_exclude = [
     'README.md',          # docs, not a change to the CLI
     'docs/**',            # docs for scripts and agents
     '.workflows/**',      # workflow specs/plans/knowledge
+    '.ledger/**',         # the design record
+    '.ledger.toml',       # the design record's settings
     '.claude/**',         # Claude Code agents, skills, settings
     '.agntc/**',          # agent tooling manifest
     '.tick/**',           # task-tracking state
