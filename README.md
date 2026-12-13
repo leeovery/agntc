@@ -164,7 +164,7 @@ laravel/
 
 ## Contributing
 
-`CLAUDE.md` explains how agntc works, and [design/v2.md](design/v2.md) the design behind it. Changes pass `npm test`, `npm run typecheck` and `npm run build`.
+`CLAUDE.md` explains how agntc works, and [.ledger/specs/built/v2.md](.ledger/specs/built/v2.md) the design behind it. Changes pass `npm test`, `npm run typecheck` and `npm run build`.
 
 ## License
 

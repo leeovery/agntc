@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-agntc is a CLI that installs Claude skills, agents and hooks from git repos and local folders, and records what it installed so it can update, list and remove it. Claude only: assets install under `.claude/` in the project, or `~/.claude/` with `-g`. The settled v2 design is `design/v2.md`; the code and its tests are the detail.
+agntc is a CLI that installs Claude skills, agents and hooks from git repos and local folders, and records what it installed so it can update, list and remove it. Claude only: assets install under `.claude/` in the project, or `~/.claude/` with `-g`. The settled v2 design is `.ledger/specs/built/v2.md`, with its terminal UI in `.ledger/specs/built/terminal-ui.md`; the code and its tests are the detail.
 
 ## Commands
 
@@ -95,18 +95,18 @@ While working, run `npm run typecheck`, `npm run build` (`dist/cli.js`) and `npm
 
 ## The design record
 
-The design record is kept with Ledger, in `.ledger/`: the decisions, questions and findings agntc is shaped by, a session file for each day of talk, and the current picture of the product. It moved there from Agentic Workflows on 13 Dec 2026, replayed from Workflows' event stream. `design/v2.md` and `design/terminal-ui.md` are the settled designs of v2 and its terminal UI, made outside Workflows and not yet in the record.
+The design record is kept with Ledger, in `.ledger/`: the decisions, questions and findings agntc is shaped by, a session file for each day of talk, and the current picture of the product. It moved there from Agentic Workflows on 13 Dec 2026, replayed from Workflows' event stream. v2's design and its terminal UI's, made outside Workflows, are built specs in `.ledger/specs/built/`, and the decisions restating them are in the record.
 
 - `ledger agent` prints how to keep it; the session-start hook prints the same at each start and after each compaction.
 - Only `ledger add` writes the record. Never edit `.ledger/record.jsonl`.
 
 ### Where things are
 
-- **`.ledger/product.md`**: agntc as it stands, by area. Each point names the decisions behind it, or the design file where the record doesn't hold it yet, and an open point names its question. Rewritten in place whenever a decision changes what it says.
+- **`.ledger/product.md`**: agntc as it stands, by area. Each point names the decisions behind it, and an open point names its question. Rewritten in place whenever a decision changes what it says.
 - **`.ledger/glossary.md`**: agntc's own words, one meaning each.
 - **`.ledger/now.md`**: agntc's phase, then one line per thread under way, deleted when done.
 - **`.ledger/roadmap.md`**: Next, decided work queued; Later, what's possible, such as the ideas from Workflows' inbox.
-- **`.ledger/specs/`**: a spec for a piece of work too big to build from its decisions alone, citing them. Once built it moves to `specs/built/`, frozen. Each completed Workflows unit's spec is there already.
+- **`.ledger/specs/`**: a spec for a piece of work too big to build from its decisions alone, citing them. Once built it moves to `specs/built/`, frozen. Each completed Workflows unit's spec is there already, with v2's design and its terminal UI's.
 - **`.ledger/record.jsonl`**: the record. Each entry from Workflows keeps its old id in `origin.was`.
 - **`.ledger/sessions/<date>.md`**: one file per day agntc's design is talked about.
 - **`.ledger/history/`**: Workflows' discussion and investigation logs, discovery sessions and inbox, frozen. `history/README.md` says what's where. The record, not history, is what holds.
@@ -127,4 +127,4 @@ The design record is kept with Ledger, in `.ledger/`: the decisions, questions a
 
 `ledger agent` holds the practice. Beyond it, for agntc:
 
-- **The decisions from Workflows** keep who it said made them. Most were carried from the discussions before Workflows' record, their maker unknown (`origin.given` says `carried`), and wait on Lee as Claude's calls. None was checked line by line against the code: where one disagrees with the code, the code wins, and a new decision replaces it when the ground comes up.
+- **The decisions from Workflows** keep who it said made them. Most were carried from the discussions before Workflows' record, their maker unknown (`origin.given` says `carried`). On 13 Dec 2026 Lee retired the cancelled Vercel parity work, ten decisions of his restated v2 and its terminal UI in place of those they overtook, and he agreed the rest as describing what's built. None was checked line by line against the code: where one disagrees with the code, the code wins, and a new decision replaces it when the ground comes up.
