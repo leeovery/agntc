@@ -30,6 +30,33 @@
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" session resume"
           }
         ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ledger hook session-start"
+          }
+        ]
+      },
+      {
+        "matcher": "clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ledger hook session-start"
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ledger hook session-start"
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -57,6 +84,15 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/skills/workflows-engine/scripts/engine.cjs\" shell guard"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ledger hook guard"
           }
         ]
       }
