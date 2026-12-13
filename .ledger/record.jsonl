@@ -1125,3 +1125,34 @@
 {"type":"answer","id":"Q124","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#bringing-the-record-up-to-date","dropped":"It measured what Vercel parity would need, and that work was cancelled unbuilt (D613)."}
 {"type":"answer","id":"Q4","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#bringing-the-record-up-to-date","dropped":"How many agents claude-technical-workflows held was research for v1 and bears on nothing agntc decides now."}
 {"type":"agree","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#bringing-the-record-up-to-date","ids":["D1","D2","D3","D4","D5","D6","D7","D20","D22","D23","D24","D25","D27","D28","D29","D30","D32","D33","D34","D35","D37","D38","D40","D41","D42","D43","D44","D62","D88","D89","D90","D91","D93","D95","D101","D104","D105","D106","D107","D109","D111","D114","D115","D116","D117","D119","D120","D121","D128","D130","D134","D135","D136","D137","D139","D140","D141","D143","D144","D145","D146","D148","D149","D151","D154","D155","D156","D157","D161","D164","D167","D173","D176","D177","D179","D180","D181","D182","D183","D184","D185","D186","D187","D188","D189","D190","D191","D192","D193","D194","D195","D196","D197","D198","D199","D200","D202","D203","D204","D205","D206","D207","D208","D209","D211","D212","D214","D215","D216","D217","D218","D219","D220","D221","D222","D223","D224","D225","D226","D227","D250","D251","D252","D254","D256","D257","D263","D279","D280","D281","D284","D285","D288","D289","D291","D292","D294","D295","D296","D310","D312","D313","D314","D315","D316","D317","D318","D319","D320","D321","D322","D323","D327","D328","D329","D330","D331","D332","D333","D334","D335","D336","D337","D338","D339","D340","D341","D342","D343","D344","D345","D346","D347","D348","D349","D350","D351","D352","D353","D354","D355","D356","D357","D358","D359","D360","D361","D362","D363","D364","D366","D367","D368","D369","D370","D371","D372","D373","D374","D375","D376","D377","D378","D379","D380","D381","D382","D383","D384","D385","D386","D387","D388","D389","D390","D391","D406","D407","D408","D410","D412","D414","D421","D422","D423","D424","D425","D426","D427","D428","D429","D430","D431","D432","D433","D434","D435","D436","D437","D438","D439"]}
+{"type":"keep","id":"D20","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D22","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D25","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D27","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D617"]}
+{"type":"keep","id":"F26","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D617"]}
+{"type":"keep","id":"D37","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D614","F27"]}
+{"type":"keep","id":"D40","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D614"]}
+{"type":"keep","id":"F40","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D617"]}
+{"type":"keep","id":"D101","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D104","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D619"]}
+{"type":"keep","id":"D107","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D619","D104"]}
+{"type":"keep","id":"D115","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D621"]}
+{"type":"keep","id":"D134","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D620"]}
+{"type":"keep","id":"F48","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D620"]}
+{"type":"keep","id":"F50","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D620"]}
+{"type":"keep","id":"F51","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D620"]}
+{"type":"keep","id":"D173","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D622"]}
+{"type":"keep","id":"D202","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D620"]}
+{"type":"keep","id":"D284","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D291","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D292","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D295","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D310","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D315","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["F95","D617"]}
+{"type":"keep","id":"D323","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D616"]}
+{"type":"keep","id":"D406","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D377","D620"]}
+{"type":"keep","id":"D410","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D620"]}
+{"type":"keep","id":"D412","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["F135","D620"]}
+{"type":"keep","id":"D414","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D620"]}
+{"type":"keep","id":"D432","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D620","D414","D429"]}
+{"type":"keep","id":"D435","date":"2026-12-13","by":"Lee","said":"sessions/2026-12-13.md#kept-on-new-grounds","relies_on":["D434","D620","D430"]}
