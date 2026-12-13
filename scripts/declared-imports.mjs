@@ -71,12 +71,19 @@ const RULES = [
 const CONFIGS = ["vitest.config.ts", "tsup.config.ts"];
 
 /** scripts/gated's inert paths: files at the root, and folders. */
-const INERT_FILES = ["README.md", "CLAUDE.md", "CHANGELOG.md", ".mint.toml"];
+const INERT_FILES = [
+	"README.md",
+	"CLAUDE.md",
+	"CHANGELOG.md",
+	".mint.toml",
+	".ledger.toml",
+];
 const INERT_FOLDERS = [
 	"design",
 	"art",
 	"demo",
 	".workflows",
+	".ledger",
 	".claude",
 	".tick",
 	".agntc",

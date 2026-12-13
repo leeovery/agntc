@@ -79,6 +79,8 @@ describe("scripts/gated", () => {
 			".claude/settings.json": "{}",
 			".tick/tasks.jsonl": "{}",
 			".agntc/manifest.json": "{}",
+			".ledger/record.jsonl": "{}",
+			".ledger.toml": "toml",
 		});
 
 		const { status, output } = await run("gated");
@@ -100,6 +102,8 @@ describe("scripts/gated", () => {
 		["src/design/x.ts"],
 		["src/.claude/x.ts"],
 		["src/.workflows/x.ts"],
+		["src/.ledger/x.ts"],
+		[".ledger.toml.bak"],
 		["tests/CLAUDE.md"],
 		["designs/x.ts"],
 		["design.config.ts"],
