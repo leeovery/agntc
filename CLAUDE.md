@@ -95,7 +95,36 @@ While working, run `npm run typecheck`, `npm run build` (`dist/cli.js`) and `npm
 
 ## The design record
 
-The design record is kept with Ledger, in `.ledger/`.
+The design record is kept with Ledger, in `.ledger/`: the decisions, questions and findings agntc is shaped by, a session file for each day of talk, and the current picture of the product. It moved there from Agentic Workflows on 13 Dec 2026, replayed from Workflows' event stream. `design/v2.md` and `design/terminal-ui.md` are the settled designs of v2 and its terminal UI, made outside Workflows and not yet in the record.
 
 - `ledger agent` prints how to keep it; the session-start hook prints the same at each start and after each compaction.
 - Only `ledger add` writes the record. Never edit `.ledger/record.jsonl`.
+
+### Where things are
+
+- **`.ledger/product.md`**: agntc as it stands, by area. Each point names the decisions behind it, or the design file where the record doesn't hold it yet, and an open point names its question. Rewritten in place whenever a decision changes what it says.
+- **`.ledger/glossary.md`**: agntc's own words, one meaning each.
+- **`.ledger/now.md`**: agntc's phase, then one line per thread under way, deleted when done.
+- **`.ledger/roadmap.md`**: Next, decided work queued; Later, what's possible, such as the ideas from Workflows' inbox.
+- **`.ledger/specs/`**: a spec for a piece of work too big to build from its decisions alone, citing them. Once built it moves to `specs/built/`, frozen. Each completed Workflows unit's spec is there already.
+- **`.ledger/record.jsonl`**: the record. Each entry from Workflows keeps its old id in `origin.was`.
+- **`.ledger/sessions/<date>.md`**: one file per day agntc's design is talked about.
+- **`.ledger/history/`**: Workflows' discussion and investigation logs, discovery sessions and inbox, frozen. `history/README.md` says what's where. The record, not history, is what holds.
+- **The git hooks** are Ledger's own, in `.git/hooks`, written by `ledger init` once per clone.
+
+### The areas
+
+**what-agntc-is**, **sources** (what a source holds: skills, packs and the walk), **installing** (copying, its safety, files in the way and the manifest), **agents** (which coding agents agntc installs for), **versions** (constraints, refs and resolving them), **update**, **commands** (the CLI, its prompts and output) and **authoring** (`init`). A new area forms when the talk keeps returning to ground no area covers. Moving entries is one `retag` entry, never an edit.
+
+### What to read when
+
+- **At the start of a day, or after a compaction:** what `ledger agent` prints, then what it says to read first.
+- **Before deciding anything about agntc's design:** the area's section of `product.md`, and `ledger area <name>`. Read the decision itself (`ledger show <id>`) before relying on it.
+- **When the reasons matter:** the decision's `why`, then its `said` and `cites` in `history/` or `specs/built/`.
+- **Looking for something:** this file, then `product.md`, then `ledger search`, `show` or `area`, then a search of `.ledger/`.
+
+### Recording
+
+`ledger agent` holds the practice. Beyond it, for agntc:
+
+- **The decisions from Workflows** keep who it said made them. Most were carried from the discussions before Workflows' record, their maker unknown (`origin.given` says `carried`), and wait on Lee as Claude's calls. None was checked line by line against the code: where one disagrees with the code, the code wins, and a new decision replaces it when the ground comes up.
