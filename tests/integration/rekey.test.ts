@@ -719,7 +719,7 @@ describe("a key held by an entry that moves later in the run", () => {
 	});
 
 	const freed =
-		"owner/repo/b/x can't be updated: it would move to owner/repo/x, which is already installed. The existing install is unchanged. owner/repo/x moved during this run, so update it again: npx agntc update owner/repo/b/x";
+		"owner/repo/b/x can't be updated: it would move to owner/repo/x, which is already installed. The existing install is unchanged. owner/repo/x is no longer installed after this run, so update it again: npx agntc update owner/repo/b/x";
 
 	it.each([
 		["every entry", []],
@@ -750,18 +750,50 @@ describe("a key held by an entry that moves later in the run", () => {
 		expectBothMoved(await savedManifest());
 	});
 
-	it("puts the advice under Next in a terminal", async () => {
+	it("in a terminal, queues the remove under Next as the entry aborts, then puts the advice in its place", async () => {
 		await arrange("waiter");
 
 		await expect(runUpdate(undefined, {}, ui)).rejects.toThrow();
 
-		expect(ui.next).toHaveBeenCalledExactlyOnceWith({
+		const queued = {
 			subject: WAITER,
 			remedy: {
-				lead: "owner/repo/x moved during this run, so update it again:",
+				lead: "To replace that entry with it:",
+				steps: [
+					{ command: "npx agntc remove owner/repo/x" },
+					{ command: "npx agntc update owner/repo/b/x" },
+				],
+			},
+		};
+		expect(ui.next).toHaveBeenCalledExactlyOnceWith(queued);
+		expect(ui.revise).toHaveBeenCalledExactlyOnceWith(queued, {
+			subject: WAITER,
+			remedy: {
+				lead: "owner/repo/x is no longer installed after this run, so update it again:",
 				steps: [{ command: "npx agntc update owner/repo/b/x" }],
 			},
 		});
+		expect(ui.next.mock.calls[0]?.[0]).toBe(ui.revise.mock.calls[0]?.[0]);
+	});
+
+	it("advises updating again where the key's holder was removed with -y as gone upstream", async () => {
+		await arrange("waiter");
+		await repo("owner/repo", { "b/x/SKILL.md": "x v2" });
+
+		const run = await runMachine(updateCommand, ["-y"]);
+
+		expect(run.document.items).toContainEqual(
+			expect.objectContaining({ key: HOLDER, status: "gone-removed" }),
+		);
+		expect(run.document.items).toContainEqual(
+			expect.objectContaining({
+				key: WAITER,
+				status: "aborted",
+				message: expect.stringContaining(
+					"owner/repo/x is no longer installed after this run, so update it again: npx agntc update owner/repo/b/x",
+				),
+			}),
+		);
 	});
 });
 

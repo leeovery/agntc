@@ -1,6 +1,7 @@
 import type { Manifest } from "./manifest.js";
 import { writeManifest } from "./manifest.js";
 import { remedyItem } from "./terminal/next.js";
+import type { NextItem } from "./terminal/types.js";
 import type { Ui } from "./ui.js";
 import {
 	applyOutcome,
@@ -34,22 +35,33 @@ export function reportNotes(outcomes: PluginOutcome[], ui: Ui): void {
 
 /**
  * A failure's remedy, under Next, named as its row names it, a local entry's
- * folder shortened against `home`.
+ * folder shortened against `home`. Returns each item it queued by the
+ * outcome it's for, for a later {@link Ui.revise}.
  */
 export function reportRemedies(
 	outcomes: PluginOutcome[],
 	ui: Ui,
 	home: string,
-): void {
+): Map<PluginOutcome, NextItem> {
+	const queued = new Map<PluginOutcome, NextItem>();
 	for (const outcome of outcomes) {
-		const item =
-			"message" in outcome && outcome.message !== undefined
-				? remedyItem(outcome.message, home)
-				: null;
+		const item = remedyOf(outcome, home);
 		if (item !== null) {
 			ui.next(item);
+			queued.set(outcome, item);
 		}
 	}
+	return queued;
+}
+
+/** The Next item of an outcome's remedy, if it has one. */
+export function remedyOf(
+	outcome: PluginOutcome,
+	home: string,
+): NextItem | null {
+	return "message" in outcome && outcome.message !== undefined
+		? remedyItem(outcome.message, home)
+		: null;
 }
 
 /**

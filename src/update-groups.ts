@@ -352,8 +352,9 @@ export function withAbsorptions(outcomes: PluginOutcome[]): PluginOutcome[] {
 
 /**
  * Re-advises each entry aborted on a key another entry held where `manifest`,
- * the run's last, no longer holds that key: the entry in the way moved later
- * in the run, so the entry is told to update again rather than remove it.
+ * the run's last, no longer holds that key: the entry in the way moved or
+ * went later in the run, so the entry is told to update again rather than
+ * remove it.
  */
 export function withFreedKeys(
 	outcomes: PluginOutcome[],

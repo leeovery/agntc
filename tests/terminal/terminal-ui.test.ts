@@ -550,6 +550,38 @@ describe("close", () => {
 		expect(closed).toContain(" Next");
 	});
 
+	it("revises a queued item where it stands", async () => {
+		const { term, ui } = run({ clock: () => 0 });
+		const first = { subject: "first", remedy: { lead: "", steps: [] } };
+		const queued = { subject: "laravel", remedy: { lead: "Old:", steps: [] } };
+		row(ui);
+		ui.next(first);
+		ui.next(queued);
+		ui.next({ subject: "last", remedy: { lead: "", steps: [] } });
+		ui.revise(queued, ABORT);
+		ui.close({ command: "update", counts: {} });
+		expect(await term.lines()).toEqual([
+			ROW,
+			"",
+			" Next",
+			"   first",
+			"",
+			...NEXT_LINES.slice(2),
+			"",
+			"   last",
+		]);
+	});
+
+	it("revises nothing once Next is drawn", async () => {
+		const { term, ui } = run({ clock: () => 0 });
+		row(ui);
+		ui.next(ABORT);
+		ui.close({ command: "add", counts: {} });
+		ui.revise(ABORT, { subject: "other", remedy: { lead: "", steps: [] } });
+		ui.end();
+		expect(await term.lines()).toEqual([ROW, ...NEXT_LINES]);
+	});
+
 	it("counts in its command's order, each in its glyph's colour", () => {
 		const { term, ui } = run({ env: COLOR, clock: () => 0 });
 		ui.close({ command: "update", counts: { kept: 1, updated: 2 } });

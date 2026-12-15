@@ -1188,7 +1188,12 @@ describe("a repo releasing each folder on its own", () => {
 });
 
 describe("an entry whose new key another entry held", () => {
-	it("advises it to update again under Next once that entry moved away during the run", async () => {
+	/**
+	 * `owner/repo/b/x`, a pack now a single skill, would move onto
+	 * `owner/repo/x`, which the pack at `a/x` holds until, later in its unit,
+	 * it moves to `owner/repo/a/x`. A skill from `owner/later`, updated after.
+	 */
+	async function arrange(): Promise<void> {
 		await repo(
 			"owner/repo",
 			{
@@ -1198,6 +1203,7 @@ describe("an entry whose new key another entry held", () => {
 			},
 			constrained("v1.1.0"),
 		);
+		await repo("owner/later", SKILLS("l"), constrained("v1.1.0"));
 		await installed({
 			"owner/repo/b/x": entry("owner/repo", {
 				ref: "v1.0.0",
@@ -1212,21 +1218,110 @@ describe("an entry whose new key another entry held", () => {
 				sourceSubpath: "a/x",
 				files: [".claude/skills/p/", ".claude/skills/p/SKILL.md"],
 			}),
+			"owner/later/l": entry("owner/later", {
+				ref: "v1.0.0",
+				constraint: "^1.0.0",
+				sourceSubpath: "skills/l",
+				files: [".claude/skills/l/", ".claude/skills/l/SKILL.md"],
+			}),
 		});
+	}
+
+	/** Runs `also` as `owner/later` is cloned, before the clone itself. */
+	function onLaterClone(also: () => Promise<void> | void): void {
+		const clone = vi.mocked(cloneSource).getMockImplementation()!;
+		vi.mocked(cloneSource).mockImplementation(async (parsed) => {
+			if (parsed.type !== "local-path" && parsed.repo === "later") {
+				await also();
+			}
+			return clone(parsed);
+		});
+	}
+
+	const ROWS = [
+		HEADER,
+		"",
+		" ✗ owner/repo    ^1.0.0   v1.0.0 → v1.1.0",
+		"   ├─ ✗ x                 can't be updated: it would move to owner/repo/x, which is already",
+		"   │                      installed. The existing install is unchanged.",
+		"   └─ ✓ x                 pack · 1 skill · now keyed owner/repo/a/x",
+	];
+	const REMOVE_FIRST = [
+		"",
+		" Next",
+		"   owner/repo/b/x — to replace that entry with it:",
+		"     npx agntc remove owner/repo/x",
+		"     npx agntc update owner/repo/b/x",
+	];
+
+	it("advises it to update again under Next once that entry moved away during the run", async () => {
+		await arrange();
 
 		expect(await drawn()).toEqual([
-			HEADER,
-			"",
-			" ✗ owner/repo   ^1.0.0   v1.0.0 → v1.1.0",
-			"   ├─ ✗ x                can't be updated: it would move to owner/repo/x, which is already",
-			"   │                     installed. The existing install is unchanged.",
-			"   └─ ✓ x                pack · 1 skill · now keyed owner/repo/a/x",
+			...ROWS,
+			" ✓ owner/later   ^1.0.0   v1.0.0 → v1.1.0",
+			"   └─ l                   skill",
 			"",
 			" Next",
-			"   owner/repo/b/x — owner/repo/x moved during this run, so update it again:",
+			"   owner/repo/b/x — owner/repo/x is no longer installed after this run, so update it again:",
 			"     npx agntc update owner/repo/b/x",
-			...close("1 updated  ·  1 not updated"),
+			...close("2 updated  ·  1 not updated"),
 		]);
+	});
+
+	/**
+	 * The terminal as a run cut short by `cut`, run as `owner/later` is
+	 * cloned, left it: at the process's exit, or else once the run has thrown.
+	 */
+	async function cutShort(
+		cut: (term: Terminal) => Promise<void> | void,
+	): Promise<string[]> {
+		const term = new Terminal(100, 60);
+		const ui = new TerminalUi({
+			header: { command: "update", where: "~/project", version: "1.2.3" },
+			input: term.input,
+			output: term.output,
+			env: {},
+			host: term.host,
+		});
+		let atExit: string | undefined;
+		term.host.exit.mockImplementation(() => {
+			atExit ??= term.output.text;
+		});
+		onLaterClone(() => cut(term));
+		ui.begin();
+		ui.header();
+		await expect(
+			runUpdate(undefined, {}, ui, projectScope(projectDir)),
+		).rejects.toThrow();
+		ui.end();
+		const screen = new Terminal(100, 60);
+		screen.output.write(atExit ?? term.output.text);
+		return screen.lines();
+	}
+
+	it("keeps an earlier unit's remedy, as it stood, when a later unit throws", async () => {
+		await arrange();
+		const agntcDir = join(projectDir, ".agntc");
+
+		try {
+			expect(await cutShort(() => chmod(agntcDir, 0o500))).toEqual([
+				...ROWS,
+				...REMOVE_FIRST,
+			]);
+		} finally {
+			await chmod(agntcDir, 0o700);
+		}
+	});
+
+	it("keeps an earlier unit's remedy, as it stood, when the run is interrupted", async () => {
+		await arrange();
+
+		expect(
+			await cutShort((term) => {
+				term.host.emit("SIGINT");
+			}),
+		).toEqual([...ROWS, ...REMOVE_FIRST, "", " ○ Cancelled"]);
 	});
 });
 

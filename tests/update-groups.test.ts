@@ -664,16 +664,16 @@ describe("withFreedKeys", () => {
 			status: "aborted",
 			key: "owner/repo/b/x",
 			takenKey: "owner/repo/x",
-			summary: `${text} owner/repo/x moved during this run, so update it again: npx agntc update -g owner/repo/b/x`,
+			summary: `${text} owner/repo/x is no longer installed after this run, so update it again: npx agntc update -g owner/repo/b/x`,
 			message: {
 				subject: "owner/repo/b/x",
 				detail,
 				text,
 				remedy: {
-					lead: "owner/repo/x moved during this run, so update it again:",
+					lead: "owner/repo/x is no longer installed after this run, so update it again:",
 					steps: [{ command: "npx agntc update -g owner/repo/b/x" }],
 				},
-				plain: `${text} owner/repo/x moved during this run, so update it again: npx agntc update -g owner/repo/b/x`,
+				plain: `${text} owner/repo/x is no longer installed after this run, so update it again: npx agntc update -g owner/repo/b/x`,
 			},
 		});
 	});
