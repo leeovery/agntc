@@ -1,5 +1,5 @@
 import { compare, gt, gte, maxSatisfying } from "semver";
-import { itemTags, tagVersion } from "./release-tags.js";
+import { itemTags, readTag, tagVersion } from "./release-tags.js";
 
 /**
  * The version tags of the item at `path` keyed by the version inside each, the
@@ -128,17 +128,29 @@ export function resolveLatestVersion(
  * The tags of the item at `path` holding a greater version than `pin`, oldest
  * first by version, never by their place in the list (`ls-remote` puts
  * `v0.10.0` before `v0.2.0`). A plain pin under a folder that has since gained
- * tags is told of the folder's. A pin with no version inside has none.
+ * tags is told of the folder's.
+ *
+ * A pin with no version inside (`v1.0`, `v4`, `release-1.0`) can't be
+ * compared, so it is told of the tags listed after it, folder tags left out,
+ * and of none where the list doesn't hold it.
  */
 export function newerTags(tags: string[], pin: string, path = ""): string[] {
 	const pinned = tagVersion(pin);
 	if (pinned === null) {
-		return [];
+		return listedAfter(tags, pin);
 	}
 	return [...normalizeTags(tags, path)]
 		.filter(([version]) => gt(version, pinned))
 		.sort(([a], [b]) => compare(a, b))
 		.map(([, tag]) => tag);
+}
+
+function listedAfter(tags: string[], pin: string): string[] {
+	const at = tags.indexOf(pin);
+	if (at === -1) {
+		return [];
+	}
+	return tags.slice(at + 1).filter((tag) => !readTag(tag)?.folder);
 }
 
 /**

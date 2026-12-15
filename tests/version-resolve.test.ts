@@ -280,9 +280,18 @@ describe("newerTags", () => {
 		expect(newerTags(AGENTIC, "v0.2.8", "nuxt")).toEqual([]);
 	});
 
-	it("is none for a pin with no version inside", () => {
+	it("is none for a pin with no version inside that the list doesn't hold", () => {
 		expect(newerTags(AGENTIC, "main", "laravel")).toEqual([]);
 		expect(newerTags(AGENTIC, "laravel/0.2.9", "laravel")).toEqual([]);
+	});
+
+	it("tells a pin with no version inside of the tags listed after it, folder tags left out", () => {
+		expect(
+			newerTags(
+				["v1", "v4", "laravel/v0.2.9", "v5", "release-1", "v5.0.0"],
+				"v4",
+			),
+		).toEqual(["v5", "release-1", "v5.0.0"]);
 	});
 
 	it("counts a pin no longer in the list by the version inside it", () => {
