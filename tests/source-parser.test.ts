@@ -19,6 +19,7 @@ import {
 	addSourceFor,
 	buildParsedSourceFromKey,
 	deriveCloneUrlFromKey,
+	entryItemPath,
 	keySubpath,
 	localSourceRoot,
 	locateSource,
@@ -1613,6 +1614,22 @@ describe("keySubpath", () => {
 
 	it("is empty for a root key", () => {
 		expect(keySubpath("owner/repo")).toBe("");
+	});
+});
+
+describe("entryItemPath", () => {
+	it("is the recorded path when there is one", () => {
+		expect(
+			entryItemPath("acme/skills/go", { sourceSubpath: "skills/go" }),
+		).toBe("skills/go");
+	});
+
+	it("is the path the key spells otherwise", () => {
+		expect(entryItemPath("acme/skills/packs/tools", {})).toBe("packs/tools");
+	});
+
+	it("is the root for a key naming the repo alone", () => {
+		expect(entryItemPath("acme/skills", {})).toBe("");
 	});
 });
 

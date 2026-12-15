@@ -6,7 +6,7 @@ import { agntcCommand, type ScopeName } from "./scope.js";
 import {
 	addSourceFor,
 	deriveCloneUrlFromKey,
-	keySubpath,
+	entryItemPath,
 	localSourceRoot,
 	locateSource,
 	memberName,
@@ -156,11 +156,6 @@ export function installedFrom(key: string, entry: ManifestEntry): string {
 function localItemDir(key: string, entry: ManifestEntry): string {
 	const root = localRootOf(key, entry);
 	return join(root, localItemPath(key, entry, root));
-}
-
-/** Where an entry's item sits in its repo: its recorded path, else the path its key spells. */
-export function entryItemPath(key: string, entry: ManifestEntry): string {
-	return entry.sourceSubpath || keySubpath(key);
 }
 
 /**

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	entryItemPath,
 	groupReAddCommands,
 	isSameSource,
 	localItemPath,
@@ -292,27 +291,6 @@ describe("reAddCommand for a local entry with its root recorded", () => {
 				"project",
 			),
 		).toBe("npx agntc add '/src/lee'\\''s/go'");
-	});
-});
-
-describe("entryItemPath", () => {
-	it("is the recorded path when there is one", () => {
-		expect(
-			entryItemPath(
-				"acme/skills/go",
-				makeEntry({ sourceSubpath: "skills/go" }),
-			),
-		).toBe("skills/go");
-	});
-
-	it("is the path the key spells otherwise", () => {
-		expect(entryItemPath("acme/skills/packs/tools", makeEntry())).toBe(
-			"packs/tools",
-		);
-	});
-
-	it("is the root for a key naming the repo alone", () => {
-		expect(entryItemPath("acme/skills", makeEntry())).toBe("");
 	});
 });
 

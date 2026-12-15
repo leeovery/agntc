@@ -14,6 +14,8 @@ describe("readTag", () => {
 		["1.2.3", "1.2.3"],
 		["v2.0.0-beta.1", "2.0.0-beta.1"],
 		["  v1.0.0  ", "1.0.0"],
+		["=v1.2.3", "1.2.3"],
+		["vv1.2.3", "1.2.3"],
 	])("reads %s as a plain tag holding %s", (tag, version) => {
 		expect(readTag(tag)).toEqual({ folder: null, version });
 	});
@@ -40,6 +42,9 @@ describe("readTag", () => {
 		"/v1.0.0",
 		"laravel/",
 		"laravel/vnext",
+		"laravel/vv0.2.9",
+		"laravel/v=0.2.9",
+		"laravel/v 1.0.0",
 		"main",
 		"latest",
 	])("reads %s as no version tag", (tag) => {

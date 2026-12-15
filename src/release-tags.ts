@@ -12,7 +12,9 @@ export interface TagReading {
 /**
  * Reads a plain tag, one `semver.clean` reads (`v1.2.3`, `1.2.3`), or mint's
  * folder tag `<folder>/v<version>`, split at its last `/` so a folder may hold
- * `/v` itself. Anything else (`laravel/0.2.9`, `web-v1.4.0`) is no version tag.
+ * `/v` itself. A folder tag's version starts with a digit straight after the
+ * `v`, as mint writes it: `clean` alone would also read `laravel/vv0.2.9`.
+ * Anything else (`laravel/0.2.9`, `web-v1.4.0`) is no version tag.
  */
 export function readTag(tag: string): TagReading | null {
 	const plain = clean(tag);
@@ -21,7 +23,7 @@ export function readTag(tag: string): TagReading | null {
 	}
 	const slash = tag.lastIndexOf("/");
 	const release = tag.slice(slash + 1);
-	const version = release.startsWith("v") ? clean(release.slice(1)) : null;
+	const version = /^v\d/.test(release) ? clean(release.slice(1)) : null;
 	return slash > 0 && version !== null
 		? { folder: tag.slice(0, slash), version }
 		: null;
