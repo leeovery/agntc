@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import { renderBanner } from "./banner.js";
+import { parseCommandLine } from "./command-action.js";
 import { addCommand } from "./commands/add.js";
 import { initCommand } from "./commands/init.js";
 import { listCommand } from "./commands/list.js";
@@ -30,4 +31,4 @@ program.action(() => {
 	program.outputHelp();
 });
 
-await program.parseAsync();
+await parseCommandLine(program);

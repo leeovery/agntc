@@ -173,15 +173,15 @@ describe("agntc init", () => {
 	});
 
 	it("rejects a type that isn't skill or pack", () => {
-		const { exitCode, stderr } = run(["init", "plugin"]);
+		const { document, exitCode } = runPiped(["init", "plugin"]);
 		expect(exitCode).not.toBe(0);
-		expect(stderr).toContain("Allowed choices are skill, pack");
+		expect(document.error.message).toContain("Allowed choices are skill, pack");
 	});
 
 	it("rejects extra arguments", () => {
-		const { exitCode, stderr } = run(["init", "extra", "args"]);
+		const { document, exitCode } = runPiped(["init", "extra", "args"]);
 		expect(exitCode).not.toBe(0);
-		expect(stderr).toContain("too many arguments");
+		expect(document.error.message).toContain("too many arguments");
 	});
 });
 
@@ -199,6 +199,74 @@ describe("agntc with unknown command", () => {
 	it("exits non-zero", () => {
 		const { exitCode } = run(["unknown-command"]);
 		expect(exitCode).not.toBe(0);
+	});
+});
+
+describe("a usage error without a terminal", () => {
+	const MISSING = "missing required argument 'source'";
+	const UNKNOWN_OPTION = "unknown option '--bogus'";
+	const INVALID_TYPE =
+		"command-argument value 'widget' is invalid for argument 'type'. Allowed choices are skill, pack.";
+
+	// No command takes an unknown command's --json, so commander names that.
+	it.each<[string, string[], string | undefined, string]>([
+		["a missing source", ["add", "--json"], "add", MISSING],
+		[
+			"an unknown option",
+			["list", "--bogus", "--json"],
+			"list",
+			UNKNOWN_OPTION,
+		],
+		[
+			"an unknown command",
+			["unknown-command", "--json"],
+			undefined,
+			"unknown option '--json'",
+		],
+		[
+			"an invalid init type",
+			["init", "widget", "--json"],
+			"init",
+			INVALID_TYPE,
+		],
+		["a missing source", ["add"], "add", MISSING],
+		["an unknown option", ["list", "--bogus"], "list", UNKNOWN_OPTION],
+		[
+			"an unknown command",
+			["unknown-command"],
+			undefined,
+			"too many arguments. Expected 0 arguments but got 1.",
+		],
+		["an invalid init type", ["init", "widget"], "init", INVALID_TYPE],
+	])("prints %s (%o) as one error document, exiting 1", (_, args, command, message) => {
+		const { stdout, stderr, exitCode } = run(args);
+
+		expect(JSON.parse(stdout)).toEqual({
+			ok: false,
+			...(command !== undefined ? { command } : {}),
+			error: { message },
+			warnings: [],
+			notes: [],
+		});
+		expect(stderr).toBe("");
+		expect(exitCode).toBe(1);
+	});
+
+	it.each([
+		[["--help", "--json"]],
+		[["add", "--help", "--json"]],
+	])("leaves %o printing help, exiting 0", (args) => {
+		const { stdout, exitCode } = run(args);
+
+		expect(stdout).toContain("Usage: agntc");
+		expect(exitCode).toBe(0);
+	});
+
+	it("leaves --version printing the version, exiting 0", () => {
+		const { stdout, exitCode } = run(["--version", "--json"]);
+
+		expect(stdout).toMatch(/^\S+\n$/);
+		expect(exitCode).toBe(0);
 	});
 });
 

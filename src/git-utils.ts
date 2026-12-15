@@ -54,13 +54,32 @@ function gitError(
 	return Object.assign(new Error(message), { stderr, timedOut });
 }
 
+/** What a run adds to the environment of each git call it makes, if anything. */
+let runEnvironment: GitEnvironment | undefined;
+
+export type GitEnvironment = Record<string, string>;
+
+/**
+ * Every git call from here on runs with `environment` over the process's own,
+ * or with the process's alone when it's undefined. Set once a run.
+ */
+export function setGitEnvironment(
+	environment: GitEnvironment | undefined,
+): void {
+	runEnvironment = environment;
+}
+
 export function execGit(
 	args: string[],
 	options?: ExecGitOptions,
 ): Promise<{ stdout: string; stderr: string }> {
 	const { timeout = DEFAULT_TIMEOUT, cwd } = options ?? {};
+	const env =
+		runEnvironment !== undefined
+			? { env: { ...process.env, ...runEnvironment } }
+			: {};
 	return new Promise((resolve, reject) => {
-		execFile("git", args, { cwd, timeout }, (error, stdout, stderr) => {
+		execFile("git", args, { cwd, timeout, ...env }, (error, stdout, stderr) => {
 			if (error) {
 				reject(gitError(args, timeout, error, stderr || ""));
 				return;
@@ -70,8 +89,43 @@ export function execGit(
 	});
 }
 
-// HTTPS credential failures. An SSH "Permission denied" is left out: a key
-// refused once can be accepted on the next attempt.
+/** `core.sshCommand` from git's config, or null where it isn't set. */
+async function configuredSshCommand(): Promise<string | null> {
+	try {
+		const { stdout } = await execGit(["config", "--get", "core.sshCommand"]);
+		return stdout.trim() || null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The ssh command git would run, or null where `GIT_SSH` names a program of
+ * its own, which may not take ssh's options. git prefers `GIT_SSH_COMMAND`,
+ * then `GIT_SSH`, then `core.sshCommand`.
+ */
+async function sshCommand(env: NodeJS.ProcessEnv): Promise<string | null> {
+	if (env.GIT_SSH_COMMAND) return env.GIT_SSH_COMMAND;
+	if (env.GIT_SSH) return null;
+	return (await configuredSshCommand()) ?? "ssh";
+}
+
+/**
+ * The environment under which git never stops to ask: no credential prompts,
+ * and ssh in batch mode, so neither a password nor a host key is asked for.
+ */
+export async function promptlessGitEnvironment(
+	env: NodeJS.ProcessEnv = process.env,
+): Promise<GitEnvironment> {
+	const ssh = await sshCommand(env);
+	return {
+		GIT_TERMINAL_PROMPT: "0",
+		...(ssh !== null ? { GIT_SSH_COMMAND: `${ssh} -o BatchMode=yes` } : {}),
+	};
+}
+
+// HTTPS credential failures, prompts off included. An SSH "Permission denied"
+// is left out: a key refused once can be accepted on the next attempt.
 const CREDENTIAL_FAILURES = [
 	"Authentication",
 	"could not read Username",
