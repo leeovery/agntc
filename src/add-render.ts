@@ -39,10 +39,15 @@ export function sourceHead(subject: string, version: SourceVersion): RowHead {
 
 /**
  * The source's row head where each pick resolves its own version: the menu's
- * read, the default branch's short commit.
+ * read, its tag where it was read at one, else the default branch's short
+ * commit.
  */
-export function menuReadHead(subject: string, commit: string): RowHead {
-	return { subject, meta: commit.slice(0, 7) };
+export function menuReadHead(
+	subject: string,
+	ref: string | null,
+	commit: string,
+): RowHead {
+	return { subject, meta: ref ?? commit.slice(0, 7) };
 }
 
 /** A version as a row shows it: its ref, then any constraint. */

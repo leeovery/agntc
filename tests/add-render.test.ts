@@ -99,10 +99,16 @@ describe("sourceHead", () => {
 
 describe("menuReadHead", () => {
 	it("names the source and the default branch's short commit the menu was read at", () => {
-		expect(menuReadHead("owner/repo", "a1b2c3d4e5f6")).toEqual({
+		expect(menuReadHead("owner/repo", null, "a1b2c3d4e5f6")).toEqual({
 			subject: "owner/repo",
 			meta: "a1b2c3d",
 		});
+	});
+
+	it("names the tag the menu was read at, where it was read at one", () => {
+		expect(menuReadHead("owner/repo", "v0.2.8", "a1b2c3d4e5f6").meta).toBe(
+			"v0.2.8",
+		);
 	});
 });
 

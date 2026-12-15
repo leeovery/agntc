@@ -1070,6 +1070,13 @@ describe("add command", () => {
 						write(dir, { "go/SKILL.md": "" }),
 					),
 			],
+			[
+				"no pack at its tag, its folder holding several skills",
+				(dir: string) =>
+					rm(join(dir, "go/agntc.json")).then(() =>
+						write(dir, { "go/skills/templ/SKILL.md": "" }),
+					),
+			],
 		])("fails a pick %s, with how to add it from the default branch, and installs the rest", async (_, change) => {
 			atRef["go/v0.3.0"] = change;
 
@@ -1232,6 +1239,118 @@ describe("add command", () => {
 					expect.objectContaining({ status: "installed" }),
 					expect.objectContaining({ status: "installed" }),
 				],
+			});
+		});
+
+		it("fails a --pack pick its tag holds packs inside, as not at its path", async () => {
+			await upstream({ "bundle/a/SKILL.md": "", "bundle/b/SKILL.md": "" });
+			mockFetchRemoteTags.mockResolvedValue(["v1.0.0", "bundle/web/v1.0.0"]);
+			atRef["v1.0.0"] = (dir) =>
+				write(dir, {
+					"bundle/c/agntc.json": PACK,
+					"bundle/c/skills/x/SKILL.md": "",
+				});
+
+			const code = await exitCode(
+				runAdd("owner/repo/bundle", { pack: true }, ui),
+			);
+
+			expect(code).toBe(1);
+			expect(await manifest()).toEqual({});
+			expect(ui.rows()[0]!.children).toEqual([
+				{ name: "bundle", detail: "isn't at bundle in v1.0.0" },
+			]);
+			expect(drawn().next).toEqual([
+				{
+					subject: "owner/repo/bundle",
+					remedy: {
+						lead: "to add it from the default branch:",
+						steps: [{ command: "npx agntc add owner/repo/bundle@main --pack" }],
+					},
+				},
+			]);
+		});
+
+		describe("a ref given", () => {
+			it.each([
+				["a branch", "dev"],
+				["a commit", "0f5d54b"],
+			])("reads %s as given, menu and picks from one clone", async (_, ref) => {
+				atRef[ref] = (dir) =>
+					write(dir, {
+						"laravel/skills/new-thing/SKILL.md": "",
+						"rust/agntc.json": PACK,
+						"rust/skills/axum/SKILL.md": "",
+					});
+
+				await runAdd(`owner/repo@${ref}`, { skill: ["new-thing"] }, ui);
+
+				expect(clonedRefs()).toEqual([ref]);
+				expect(await recorded("owner/repo/new-thing")).toMatchObject({
+					ref,
+					commit: commitOf(ref),
+				});
+
+				await runAdd(`owner/repo@${ref}`, { all: true }, ui);
+
+				expect(clonedRefs()).toEqual([ref, ref]);
+				expect(await recorded("owner/repo/rust")).toMatchObject({ ref });
+				const laravel = (await recorded("owner/repo/laravel"))!;
+				expect(laravel.ref).toBe(ref);
+				expect(laravel).not.toHaveProperty("constraint");
+				expect(ui.rows()[1]).toMatchObject({ meta: ref });
+			});
+
+			it("reads a folder's own tag as given, every pick from its one clone", async () => {
+				await runAdd("owner/repo@laravel/v0.2.9", { all: true }, ui);
+
+				expect(clonedRefs()).toEqual(["laravel/v0.2.9"]);
+				for (const key of ["go", "laravel", "nuxt"]) {
+					expect((await recorded(`owner/repo/${key}`))!.ref).toBe(
+						"laravel/v0.2.9",
+					);
+				}
+			});
+
+			it("reads the menu at a plain version the repo has as a tag, so a skill gone since installs from it", async () => {
+				atRef["v0.2.8"] = (dir) =>
+					write(dir, { "nuxt/skills/old/SKILL.md": "" });
+
+				await runAdd("owner/repo@v0.2.8", { skill: ["old"] }, ui);
+
+				expect(clonedRefs()).toEqual(["v0.2.8"]);
+				const old = (await recorded("owner/repo/old"))!;
+				expect(old).toMatchObject({
+					ref: "v0.2.8",
+					commit: commitOf("v0.2.8"),
+				});
+				expect(old).not.toHaveProperty("constraint");
+				expect(ui.rows()[0]).toMatchObject({
+					meta: "v0.2.8",
+					children: [
+						{ name: "old", detail: expect.stringMatching(/^v0\.2\.8 · skill/) },
+					],
+				});
+			});
+
+			it("installs each pick at its folder's tag of that version where it has one, the rest from the menu's clone", async () => {
+				mockFetchRemoteTags.mockResolvedValue([
+					...FOLDER_TAGS,
+					"laravel/v0.2.8",
+				]);
+
+				await runAdd("owner/repo@v0.2.8", { all: true }, ui);
+
+				expect(clonedRefs()).toEqual(["v0.2.8", "laravel/v0.2.8"]);
+				expect((await recorded("owner/repo/laravel"))!.ref).toBe(
+					"laravel/v0.2.8",
+				);
+				for (const key of ["go", "nuxt"]) {
+					expect(await recorded(`owner/repo/${key}`)).toMatchObject({
+						ref: "v0.2.8",
+						commit: commitOf("v0.2.8"),
+					});
+				}
 			});
 		});
 

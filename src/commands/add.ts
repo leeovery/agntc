@@ -94,7 +94,7 @@ import {
 	sentence,
 } from "../message.js";
 import { nukeManifestFiles } from "../nuke-files.js";
-import { releasableOf, releasables } from "../release-tags.js";
+import { readTag, releasableOf, releasables } from "../release-tags.js";
 import {
 	agntcCommand,
 	homeShortened,
@@ -239,8 +239,10 @@ interface Picked {
 
 /**
  * Versions resolve over the tags of the added path's releasable, its folder
- * tags else the plain tags. Where releasables sit below the added path, the
- * source is read at the default branch's head and each pick resolves apart.
+ * tags else the plain tags. Where releasables sit below the added path, a
+ * bare add, a constraint or a plain version resolves apart for each pick,
+ * the source read at that version's tag where the repo has it, else at the
+ * default branch's head; any other ref is read as given.
  */
 export async function resolveTagConstraint(
 	parsed: ParsedSource,
@@ -250,9 +252,9 @@ export async function resolveTagConstraint(
 	}
 	const tags = await listTags(parsed);
 	const path = parsed.startPath ?? "";
-	if (releasedBelow(tags, path)) {
+	if (releasedBelow(tags, path) && resolvesPerPick(parsed.ref)) {
 		return {
-			parsed: { ...parsed, ref: null },
+			parsed: { ...parsed, ref: menuRef(parsed.ref, tags) },
 			constraint: undefined,
 			releases: { given: parsed, tags },
 		};
@@ -271,6 +273,16 @@ export async function resolveTagConstraint(
 function listTags(parsed: TaggedSource): Promise<string[]> {
 	const listing = fetchRemoteTags(resolveCloneUrl(parsed));
 	return parsed.ref === null ? listing : listing.catch((): string[] => []);
+}
+
+/** A bare add or a constraint, or a ref holding a plain version: not a branch, a commit or a folder's own tag. */
+function resolvesPerPick(ref: string | null): boolean {
+	return ref === null || readTag(ref)?.folder === null;
+}
+
+/** The ref the menu reads: a plain version given where the repo has it as a tag, else the default branch's head. */
+function menuRef(ref: string | null, tags: readonly string[]): string | null {
+	return ref !== null && tags.includes(ref) ? ref : null;
 }
 
 function releasedBelow(tags: readonly string[], path: string): boolean {
@@ -481,7 +493,7 @@ function headOf(src: FetchedSource, items: readonly InstallItem[]): RowHead {
 	const subject = src.cloneUrl === null ? homeShortened(key, homedir()) : key;
 	return src.releases === undefined
 		? sourceHead(subject, src)
-		: menuReadHead(subject, src.commit!);
+		: menuReadHead(subject, src.ref, src.commit!);
 }
 
 /** Shows what the source holds, as the menu would offer it, and installs nothing. */
@@ -793,7 +805,7 @@ async function placePicks(
 	}));
 	const clones = await cloneRefs(
 		resolved.flatMap(({ version }) =>
-			"unmet" in version || version.ref === null ? [] : [version.ref],
+			"unmet" in version ? [] : (cloneRef(version, src) ?? []),
 		),
 		src,
 		releases,
@@ -847,8 +859,8 @@ async function cloneRefs(
 }
 
 /**
- * A pick at the version it resolved to: from the menu's clone where it tracks
- * HEAD, else found again in its own clone. It fails where no tag of its
+ * A pick at the version it resolved to: from the menu's clone where that's
+ * the menu's own, else found again in its own clone. It fails where no tag of its
  * satisfies the constraint, its clone failed, or its clone doesn't hold it.
  */
 async function placePick(
@@ -863,10 +875,11 @@ async function placePick(
 			placement: failedPick(keyed, noTagsSatisfy(resolved.unmet, keyed.key)),
 		};
 	}
-	if (resolved.ref === null) {
+	const ref = cloneRef(resolved, src);
+	if (ref === null) {
 		return { placement: { keyed, src }, version: versionOf(src) };
 	}
-	const clone = clones.get(resolved.ref)!;
+	const clone = clones.get(ref)!;
 	if (typeof clone === "string") {
 		return {
 			placement: failedPick(keyed, clone),
@@ -882,6 +895,11 @@ async function placePick(
 				: { keyed: found, src: from },
 		version: versionOf(from),
 	};
+}
+
+/** The ref a pick clones apart; null where it resolved to the menu's own read, HEAD or the tag given. */
+function cloneRef(resolved: Resolved, src: FetchedSource): string | null {
+	return resolved.ref === src.ref ? null : resolved.ref;
 }
 
 function versionOf({ ref, commit, constraint }: FetchedSource): SourceVersion {
@@ -1043,13 +1061,13 @@ async function checkAndCopy(
 			outcomes.push(placement.outcome);
 			continue;
 		}
-		const { keyed, src } = placement;
-		const checked = await checkItem(keyed, src, manifest, installRoot, ctx);
+		const { keyed, src: from } = placement;
+		const checked = await checkItem(keyed, from, manifest, installRoot, ctx);
 		manifest = checked.manifest;
 		if (checked.outcome === null) {
 			cleared.push({
 				keyed,
-				src,
+				src: from,
 				absorbs: checked.absorbs,
 				cleared: checked.cleared,
 			});
