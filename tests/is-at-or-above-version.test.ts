@@ -29,4 +29,19 @@ describe("isAtOrAboveVersion", () => {
 	it("returns false when both are non-semver", () => {
 		expect(isAtOrAboveVersion("main", "develop")).toBe(false);
 	});
+
+	it("compares the versions inside a plain and a folder tag", () => {
+		expect(isAtOrAboveVersion("v0.2.8", "laravel/v0.2.9")).toBe(false);
+		expect(isAtOrAboveVersion("laravel/v0.2.9", "v0.2.8")).toBe(true);
+		expect(isAtOrAboveVersion("laravel/v0.2.9", "v0.2.9")).toBe(true);
+	});
+
+	it("compares two folder tags by the versions inside them", () => {
+		expect(isAtOrAboveVersion("laravel/v0.2.10", "laravel/v0.2.9")).toBe(true);
+		expect(isAtOrAboveVersion("laravel/v0.2.9", "laravel/v0.2.10")).toBe(false);
+	});
+
+	it("returns false for a tag that is neither plain nor folder", () => {
+		expect(isAtOrAboveVersion("laravel/0.3.0", "v0.2.9")).toBe(false);
+	});
 });

@@ -1,0 +1,76 @@
+import { clean } from "semver";
+
+/** A tag as a list holds it: its name, or a ref naming it, as `TagRef` does. */
+export type Tagged = string | { tag: string };
+
+/** A version tag read: the folder it releases, null for a plain tag, and the version inside it. */
+export interface TagReading {
+	folder: string | null;
+	version: string;
+}
+
+/**
+ * Reads a plain tag, one `semver.clean` reads (`v1.2.3`, `1.2.3`), or mint's
+ * folder tag `<folder>/v<version>`, split at its last `/` so a folder may hold
+ * `/v` itself. Anything else (`laravel/0.2.9`, `web-v1.4.0`) is no version tag.
+ */
+export function readTag(tag: string): TagReading | null {
+	const plain = clean(tag);
+	if (plain !== null) {
+		return { folder: null, version: plain };
+	}
+	const slash = tag.lastIndexOf("/");
+	const release = tag.slice(slash + 1);
+	const version = release.startsWith("v") ? clean(release.slice(1)) : null;
+	return slash > 0 && version !== null
+		? { folder: tag.slice(0, slash), version }
+		: null;
+}
+
+/** The version inside a plain or folder tag; null for any other tag. */
+export function tagVersion(tag: string): string | null {
+	return readTag(tag)?.version ?? null;
+}
+
+/** The folders released on their own: those with at least one folder tag. */
+export function releasables(tags: readonly Tagged[]): Set<string> {
+	const folders = new Set<string>();
+	for (const tag of tags) {
+		const folder = readTag(nameOf(tag))?.folder;
+		if (folder) {
+			folders.add(folder);
+		}
+	}
+	return folders;
+}
+
+/**
+ * The releasable an item at `path` (repo-relative, `""` for the root) reads
+ * its versions from: the deepest releasable equal to the path or holding it.
+ * None at or above the path, the root's included, is null.
+ */
+export function releasableOf(
+	tags: readonly Tagged[],
+	path: string,
+): string | null {
+	const holders = [...releasables(tags)].filter(
+		(folder) => path === folder || path.startsWith(`${folder}/`),
+	);
+	return holders.sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
+/**
+ * The version tags of an item at `path`: its releasable's folder tags, else
+ * the plain tags.
+ */
+export function itemTags<T extends Tagged>(
+	tags: readonly T[],
+	path: string,
+): T[] {
+	const releasable = releasableOf(tags, path);
+	return tags.filter((tag) => readTag(nameOf(tag))?.folder === releasable);
+}
+
+function nameOf(tag: Tagged): string {
+	return typeof tag === "string" ? tag : tag.tag;
+}

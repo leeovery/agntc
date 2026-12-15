@@ -1,34 +1,35 @@
-import { clean, gte, maxSatisfying } from "semver";
+import { compare, gt, gte, maxSatisfying } from "semver";
+import { itemTags, tagVersion } from "./release-tags.js";
 
-export function normalizeTags(tags: string[]): Map<string, string> {
+/**
+ * The version tags of the item at `path` keyed by the version inside each, the
+ * root's by default, which reads the plain tags alone. Where two plain tags
+ * hold one version the `v` form wins.
+ */
+export function normalizeTags(tags: string[], path = ""): Map<string, string> {
 	const result = new Map<string, string>();
 
-	for (const tag of tags) {
-		const cleaned = clean(tag);
-		if (cleaned === null) {
-			continue;
-		}
-
-		const existing = result.get(cleaned);
-		if (existing === undefined) {
-			result.set(cleaned, tag);
-		} else if (
-			tag.trimStart().startsWith("v") &&
-			!existing.trimStart().startsWith("v")
-		) {
-			result.set(cleaned, tag);
+	for (const tag of itemTags(tags, path)) {
+		const version = tagVersion(tag)!;
+		const existing = result.get(version);
+		if (existing === undefined || (isVForm(tag) && !isVForm(existing))) {
+			result.set(version, tag);
 		}
 	}
 
 	return result;
 }
 
-// A ref is "tag-based" when it cleanly parses as a semver version (e.g. "v2.0.0",
-// "1.4.2"). Branch names and HEAD-tracking refs don't, so this distinguishes a
-// version-pinned install (which can switch to any other tag) from one tracking a
-// moving ref (which can't).
+function isVForm(tag: string): boolean {
+	return tag.trimStart().startsWith("v");
+}
+
+// A ref is "tag-based" when it holds a version, as a plain tag ("v2.0.0",
+// "1.4.2") or a folder tag ("laravel/v0.2.9"). Branch names and HEAD-tracking
+// refs don't, so this distinguishes a version-pinned install (which can switch
+// to any other tag) from one tracking a moving ref (which can't).
 export function isVersionTag(ref: string | null): boolean {
-	return ref !== null && clean(ref) !== null;
+	return ref !== null && tagVersion(ref) !== null;
 }
 
 /** The old/new refs and commits a version move is rendered from. */
@@ -48,11 +49,12 @@ export interface VersionMove {
 /**
  * The SINGLE tag-vs-hash decision for a version move, shared by the update
  * rows and every sentence that words a move. Its ends are the refs when
- * BOTH are genuine semver tags AND the ref actually moved (`oldRef !==
- * newRef`); otherwise short (7-char) commit hashes, with `unknown` for a null
- * old commit. The signal is never the string shape alone — {@link isVersionTag}
- * is `clean()`-based, so a `v4` branch (clean() null) and a `v4.0.0` branch
- * whose only the commit moved (`oldRef === newRef`) both land on the hash path.
+ * BOTH are version tags, plain or folder, AND the ref actually moved (`oldRef
+ * !== newRef`); otherwise short (7-char) commit hashes, with `unknown` for a
+ * null old commit. The signal is never the string shape alone — {@link
+ * isVersionTag} reads the version inside a ref, so a `v4` branch (none inside)
+ * and a `v4.0.0` branch whose only the commit moved (`oldRef === newRef`) both
+ * land on the hash path.
  */
 export function versionMove(input: VersionMoveInput): VersionMove {
 	if (
@@ -92,11 +94,13 @@ export interface ResolvedVersion {
 	version: string;
 }
 
+/** The best match for `constraint` among the tags of the item at `path`, the root's by default. */
 export function resolveVersion(
 	constraint: string,
 	tags: string[],
+	path = "",
 ): ResolvedVersion | null {
-	const normalized = normalizeTags(tags);
+	const normalized = normalizeTags(tags, path);
 	const cleanedVersions = [...normalized.keys()];
 
 	const matched = maxSatisfying(cleanedVersions, constraint);
@@ -112,8 +116,29 @@ export function resolveVersion(
 	return { tag, version: matched };
 }
 
-export function resolveLatestVersion(tags: string[]): ResolvedVersion | null {
-	return resolveVersion("*", tags);
+/** The newest stable version among the tags of the item at `path`, the root's by default. */
+export function resolveLatestVersion(
+	tags: string[],
+	path = "",
+): ResolvedVersion | null {
+	return resolveVersion("*", tags, path);
+}
+
+/**
+ * The tags of the item at `path` holding a greater version than `pin`, oldest
+ * first by version, never by their place in the list (`ls-remote` puts
+ * `v0.10.0` before `v0.2.0`). A plain pin under a folder that has since gained
+ * tags is told of the folder's. A pin with no version inside has none.
+ */
+export function newerTags(tags: string[], pin: string, path = ""): string[] {
+	const pinned = tagVersion(pin);
+	if (pinned === null) {
+		return [];
+	}
+	return [...normalizeTags(tags, path)]
+		.filter(([version]) => gt(version, pinned))
+		.sort(([a], [b]) => compare(a, b))
+		.map(([, tag]) => tag);
 }
 
 /**
@@ -129,13 +154,12 @@ export function newestTag(tags: string[]): string {
 	return tags[tags.length - 1]!;
 }
 
+/** Whether `currentRef` holds a version at or above the one inside `candidateTag`. */
 export function isAtOrAboveVersion(
 	currentRef: string | null,
 	candidateTag: string,
 ): boolean {
-	if (currentRef === null) return false;
-	const cleanedCurrent = clean(currentRef);
-	const cleanedCandidate = clean(candidateTag);
-	if (cleanedCurrent === null || cleanedCandidate === null) return false;
-	return gte(cleanedCurrent, cleanedCandidate);
+	const current = currentRef === null ? null : tagVersion(currentRef);
+	const candidate = tagVersion(candidateTag);
+	return current !== null && candidate !== null && gte(current, candidate);
 }

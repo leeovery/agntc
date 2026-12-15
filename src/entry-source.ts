@@ -150,7 +150,7 @@ export function reAddCommand(
 export function installedFrom(key: string, entry: ManifestEntry): string {
 	return entry.commit === null
 		? localItemDir(key, entry)
-		: remoteItemPath(key, entry);
+		: entryItemPath(key, entry);
 }
 
 function localItemDir(key: string, entry: ManifestEntry): string {
@@ -158,7 +158,8 @@ function localItemDir(key: string, entry: ManifestEntry): string {
 	return join(root, localItemPath(key, entry, root));
 }
 
-function remoteItemPath(key: string, entry: ManifestEntry): string {
+/** Where an entry's item sits in its repo: its recorded path, else the path its key spells. */
+export function entryItemPath(key: string, entry: ManifestEntry): string {
 	return entry.sourceSubpath || keySubpath(key);
 }
 
@@ -212,7 +213,7 @@ function remoteSource(
 ): string {
 	return locateSource(
 		addSourceFor(key, entry.cloneUrl),
-		remoteItemPath(key, entry),
+		entryItemPath(key, entry),
 		version,
 	);
 }
