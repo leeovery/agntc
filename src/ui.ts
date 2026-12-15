@@ -249,11 +249,12 @@ export interface CommandError {
 
 /**
  * What machine mode prints: one per command. `ok` is true exactly when the
- * exit code is 0. A command that takes `-g` names its scope.
+ * exit code is 0. A command that takes `-g` names its scope. A command line
+ * refused before any command was reached names none.
  */
 export type MachineDocument = {
 	ok: boolean;
-	command: CommandName;
+	command?: CommandName;
 	scope?: ScopeName;
 	error?: CommandError;
 	warnings: string[];
@@ -270,7 +271,7 @@ export class MachineUi implements Ui {
 	private error: CommandError | undefined;
 
 	constructor(
-		private readonly command: CommandName,
+		private readonly command: CommandName | undefined,
 		private readonly scope?: ScopeName,
 	) {}
 
@@ -331,7 +332,7 @@ export class MachineUi implements Ui {
 			crash === undefined ? this.error : { message: errorMessage(crash) };
 		return {
 			ok: exitCode === 0,
-			command: this.command,
+			...(this.command !== undefined ? { command: this.command } : {}),
 			...(this.scope !== undefined ? { scope: this.scope } : {}),
 			...(error !== undefined ? { error } : {}),
 			...this.body,
@@ -343,4 +344,15 @@ export class MachineUi implements Ui {
 	private cannotAsk(question: string): never {
 		return this.fail(`can't ask "${question}" without a terminal`);
 	}
+}
+
+/**
+ * The document for a command line commander refused before any command ran,
+ * naming the command where commander got that far.
+ */
+export function usageErrorDocument(
+	command: CommandName | undefined,
+	message: string,
+): MachineDocument {
+	return new MachineUi(command).document(1, new Error(message));
 }

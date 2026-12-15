@@ -73,6 +73,8 @@ agntc is a CLI that installs Claude skills, agents and hooks from git repos and 
 - One JSON document per command on stdout: `{ ok, command, scope?, error?, ...body, warnings, notes }`. `ok` is true exactly when the exit code is 0. Errors are documents too. `scope` appears on the commands that take `-g`.
 - A prompt reached in machine mode fails the command. Callers check `ui.mode` first and fail with `{ flags }` naming the answer: menu → `--skill`/`--pack`/`--all`; files in the way → `--overwrite` (that item stops, the rest install); `remove` → `-y` or `<key>`; `init` → the type and `-y`; gone upstream → kept and reported, exit 0.
 - `update` items report a moved entry's new `key` with its `previousKey`.
+- A usage error commander raises (a missing argument, an unknown option or command) is a document too, with `command` where commander got that far. `--help`, `help <command>` and `--version` print their text, exit 0, in every mode.
+- git never waits: a machine run's git calls get `GIT_TERMINAL_PROMPT=0`, an empty `GIT_ASKPASS`, `GCM_INTERACTIVE=never` and ssh in `BatchMode` (`src/git-environment.ts`). Every git call runs from the filesystem root unless it names its own folder, so a project's own git config never reaches a source's repo.
 
 ## Terminal UI
 
@@ -91,7 +93,7 @@ Every word and question goes through one `Ui` (`src/ui.ts`); commands never writ
 
 ## Gates
 
-While working, run `npm run typecheck`, `npm run build` (`dist/cli.js`) and `npm test`. Once the work is committed, run `scripts/gate`: it checks HEAD in a fresh checkout outside the repo (`npm ci`, a check of what `src/` and `tests/` import, then those three) and records its tree, so a release finds the record and doesn't run them again (`scripts/gated`, mint's `pre_tag`). `src/` and `tests/` never read, import or link to an inert path (`scripts/gated` lists them): a commit changing only those passes the release without the gates. As mint commits the checkout after `pre_tag`, `scripts/gated` refuses a change outside the inert paths in it, and checks again as it passes.
+A worktree starts with no `node_modules`: run `npm ci` in it first. While working, run `npm run typecheck`, `npm run build` (`dist/cli.js`) and `npm test`. Once the work is committed, run `scripts/gate`: it checks HEAD in a fresh checkout outside the repo (`npm ci`, a check of what `src/` and `tests/` import, then those three) and records its tree, so a release finds the record and doesn't run them again (`scripts/gated`, mint's `pre_tag`). `src/` and `tests/` never read, import or link to an inert path (`scripts/gated` lists them): a commit changing only those passes the release without the gates. As mint commits the checkout after `pre_tag`, `scripts/gated` refuses a change outside the inert paths in it, and checks again as it passes.
 
 ## The design record
 

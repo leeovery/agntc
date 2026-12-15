@@ -1,10 +1,22 @@
 import { homedir } from "node:os";
-import { type Command, Option } from "commander";
+import { type Command, CommanderError, Option } from "commander";
 import { ExitSignal } from "./exit-signal.js";
+import {
+	type GitEnvironment,
+	promptlessGitEnvironment,
+	setGitEnvironment,
+} from "./git-environment.js";
 import { globalScope, projectScope, type Scope, scopeWhere } from "./scope.js";
 import { TerminalUi } from "./terminal/terminal-ui.js";
 import type { Header } from "./terminal/types.js";
-import { type CommandName, MachineUi, type Mode, type Ui } from "./ui.js";
+import {
+	type CommandName,
+	type MachineDocument,
+	MachineUi,
+	type Mode,
+	type Ui,
+	usageErrorDocument,
+} from "./ui.js";
 import { BANNER_VERSION } from "./version.js";
 
 export interface ModeInput {
@@ -41,6 +53,8 @@ export interface CommandIo {
 	exit(code: number): void;
 	/** The Ui a terminal run draws on, opening with `header`. */
 	terminalUi(header: Header): TerminalUi;
+	/** The environment under which a machine run's git calls never stop to ask. */
+	machineGitEnvironment(): Promise<GitEnvironment>;
 }
 
 export const processIo: CommandIo = {
@@ -54,6 +68,7 @@ export const processIo: CommandIo = {
 		}),
 	exit: (code) => process.exit(code),
 	terminalUi: (header) => new TerminalUi({ header }),
+	machineGitEnvironment: () => promptlessGitEnvironment(process.env),
 };
 
 export function jsonOption(): Option {
@@ -118,12 +133,13 @@ type ExitCode = number | null;
 
 /**
  * The header first; whatever still spins at the end, however it ends, clears.
- * The run owns the process's signals throughout.
+ * The run owns the process's signals throughout. Its git runs as the user's.
  */
 async function runInteractive(
 	ui: TerminalUi,
 	start: (ui: Ui) => Promise<void>,
 ): Promise<ExitCode> {
+	setGitEnvironment(undefined);
 	ui.begin();
 	try {
 		ui.header();
@@ -149,6 +165,7 @@ function machineUi(
 	return new MachineUi(name, scoped ? scope.name : undefined);
 }
 
+/** The command under git that never stops to ask, whatever fails a document. */
 async function runMachine(
 	ui: MachineUi,
 	start: (ui: Ui) => Promise<void>,
@@ -157,12 +174,116 @@ async function runMachine(
 	let exitCode: ExitCode = null;
 	let crash: unknown;
 	try {
+		setGitEnvironment(await io.machineGitEnvironment());
 		await start(ui);
 	} catch (err) {
 		exitCode = err instanceof ExitSignal ? err.code : 1;
 		crash = err instanceof ExitSignal ? undefined : err;
 	}
-	const document = ui.document(exitCode ?? 0, crash);
-	await io.write(`${JSON.stringify(document, null, 2)}\n`);
+	await writeDocument(ui.document(exitCode ?? 0, crash), io);
 	return exitCode;
+}
+
+function writeDocument(
+	document: MachineDocument,
+	io: CommandIo,
+): Promise<void> {
+	return io.write(`${JSON.stringify(document, null, 2)}\n`);
+}
+
+/** A command line commander refused, from `command` where it got that far. */
+class UsageError extends Error {
+	constructor(
+		readonly command: CommandName | undefined,
+		message: string,
+	) {
+		super(message.replace(/^error: /, ""));
+	}
+}
+
+/**
+ * Parses `argv` and runs the command it names; a bare command line lands on
+ * the program's help. A usage error comes before any action, so the mode is
+ * read from `argv` as {@link commandAction} reads it: in machine mode the
+ * error is one document naming it, exiting 1, with none of commander's text
+ * or help. A terminal run parses as commander does.
+ *
+ * The program has no action of its own, so commander names an unknown
+ * command as one and takes `help <command>`; it would refuse a bare command
+ * line as a missing command, so that never reaches it.
+ */
+export async function parseCommandLine(
+	program: Command,
+	argv: string[] = process.argv,
+	io: CommandIo = processIo,
+): Promise<void> {
+	const mode = resolveMode({
+		json: argv.slice(2).includes("--json"),
+		stdinIsTTY: io.stdinIsTTY(),
+		stdoutIsTTY: io.stdoutIsTTY(),
+	});
+	if (argv.length <= 2) {
+		program.outputHelp();
+		return;
+	}
+	if (mode === "machine") {
+		reportUsageErrorsAsThrown(program);
+	}
+	try {
+		await program.parseAsync(argv);
+	} catch (err) {
+		if (err instanceof UsageError) {
+			await writeDocument(usageErrorDocument(err.command, err.message), io);
+			io.exit(1);
+		} else if (err instanceof CommanderError) {
+			io.exit(err.exitCode);
+		} else {
+			throw err;
+		}
+	}
+}
+
+/**
+ * Silences commander's error text and help on the program and on each
+ * command, as commands added with `addCommand` inherit none of its settings,
+ * and has each throw its usage errors, naming itself.
+ */
+function reportUsageErrorsAsThrown(program: Command): void {
+	const named: [Command, CommandName | undefined][] = [
+		[program, undefined],
+		...program.commands.map((command): [Command, CommandName] => [
+			command,
+			command.name() as CommandName,
+		]),
+	];
+	for (const [command, name] of named) {
+		command
+			.showHelpAfterError(false)
+			.configureOutput({ outputError: () => {}, writeErr: () => {} })
+			.exitOverride((err) => {
+				throw err.exitCode === 0 ? err : usageError(err, command, name);
+			});
+	}
+}
+
+/**
+ * The usage error commander exited with. Its help shown as an error has no
+ * message: the command line named no command, or `help` named one it
+ * doesn't know.
+ */
+function usageError(
+	err: CommanderError,
+	command: Command,
+	name: CommandName | undefined,
+): UsageError {
+	if (err.code !== "commander.help") {
+		return new UsageError(name, err.message);
+	}
+	const [first, asked] = command.args;
+	return new UsageError(
+		name,
+		first === "help" && asked !== undefined
+			? `unknown command '${asked}'`
+			: "missing command",
+	);
 }

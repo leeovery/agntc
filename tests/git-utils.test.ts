@@ -1,5 +1,7 @@
 import * as childProcess from "node:child_process";
+import { parse } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setGitEnvironment } from "../src/git-environment.js";
 import {
 	execGit,
 	fetchDefaultBranch,
@@ -115,6 +117,15 @@ describe("execGit", () => {
 		expect(opts.cwd).toBe("/some/dir");
 	});
 
+	it("runs from the filesystem root, in no repo, when given no folder", async () => {
+		mockExecFileSuccess();
+
+		await execGit(["status"]);
+
+		const opts = execFileCalls()[0]![2] as { cwd: string };
+		expect(opts.cwd).toBe(parse(process.cwd()).root);
+	});
+
 	it("rejects with error containing stderr on failure", async () => {
 		mockExecFileFailure("fatal: not a git repository");
 
@@ -194,6 +205,45 @@ describe("execGit", () => {
 		)) as GitError;
 
 		expect(err.timedOut).toBe(false);
+	});
+});
+
+describe("the git environment", () => {
+	afterEach(() => {
+		setGitEnvironment(undefined);
+	});
+
+	/** The env the last git call ran with, if it was given one. */
+	function lastEnv(): NodeJS.ProcessEnv | undefined {
+		const opts = execFileCalls().at(-1)![2] as { env?: NodeJS.ProcessEnv };
+		return opts.env;
+	}
+
+	it("adds nothing to a git call while unset, as at a terminal", async () => {
+		mockExecFileSuccess();
+
+		await execGit(["status"]);
+
+		expect(lastEnv()).toBeUndefined();
+	});
+
+	it("runs each git call with the run's environment over the process's", async () => {
+		mockExecFileSuccess();
+		setGitEnvironment({ GIT_TERMINAL_PROMPT: "0" });
+
+		await execGit(["status"]);
+
+		expect(lastEnv()).toEqual({ ...process.env, GIT_TERMINAL_PROMPT: "0" });
+	});
+
+	it("adds nothing again once cleared", async () => {
+		mockExecFileSuccess();
+		setGitEnvironment({ GIT_TERMINAL_PROMPT: "0" });
+		setGitEnvironment(undefined);
+
+		await execGit(["status"]);
+
+		expect(lastEnv()).toBeUndefined();
 	});
 });
 
@@ -406,6 +456,15 @@ describe("remote reads retry", () => {
 		await vi.advanceTimersByTimeAsync(1);
 		expect(execFileCalls()).toHaveLength(3);
 		await done;
+	});
+
+	it("runs from the filesystem root, so the project's own config never reaches it", async () => {
+		mockExecFileFailingFirst(0, "", "");
+
+		await settle(lsRemote([URL, "HEAD"]));
+
+		const opts = execFileCalls()[0]![2] as { cwd: string };
+		expect(opts.cwd).toBe(parse(process.cwd()).root);
 	});
 
 	it("gives every attempt the read's own 15s timeout", async () => {

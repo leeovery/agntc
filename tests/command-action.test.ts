@@ -1,11 +1,12 @@
 import { homedir } from "node:os";
-import { Command } from "commander";
-import { describe, expect, it, vi } from "vitest";
+import { Argument, Command } from "commander";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type CommandIo,
 	commandAction,
 	globalOption,
 	jsonOption,
+	parseCommandLine,
 	processIo,
 	resolveMode,
 	resolveScope,
@@ -16,6 +17,10 @@ import { listCommand } from "../src/commands/list.js";
 import { removeCommand } from "../src/commands/remove.js";
 import { updateCommand } from "../src/commands/update.js";
 import { ExitSignal } from "../src/exit-signal.js";
+import {
+	gitCallEnvironment,
+	setGitEnvironment,
+} from "../src/git-environment.js";
 import type { Scope } from "../src/scope.js";
 import { TerminalUi } from "../src/terminal/terminal-ui.js";
 import type { Ui } from "../src/ui.js";
@@ -26,6 +31,10 @@ import {
 } from "./terminal/prompts/terminal.js";
 
 const BANNER_TAGLINE = "agent skills installer";
+
+afterEach(() => {
+	setGitEnvironment(undefined);
+});
 
 describe("resolveMode", () => {
 	it.each([
@@ -77,6 +86,9 @@ interface FakeIo extends CommandIo {
 	host: FakeHost;
 }
 
+/** What a machine run's git calls get, standing in for the one read from the process. */
+const MACHINE_GIT = { GIT_TERMINAL_PROMPT: "0" };
+
 function fakeIo(terminal: boolean, cwd = CWD): FakeIo {
 	const screen = new CaptureStdout();
 	const host = new FakeHost();
@@ -103,6 +115,7 @@ function fakeIo(terminal: boolean, cwd = CWD): FakeIo {
 				env: {},
 				host,
 			}),
+		machineGitEnvironment: async () => MACHINE_GIT,
 	};
 	return io;
 }
@@ -153,6 +166,17 @@ describe("commandAction", () => {
 				expect.any(Command),
 			);
 			expect(io.exits).toEqual([]);
+		});
+
+		it("runs git with the process's environment alone, whatever ran before", async () => {
+			setGitEnvironment(MACHINE_GIT);
+			let gitEnv: unknown = "unread";
+
+			await act(async () => {
+				gitEnv = gitCallEnvironment();
+			}, fakeIo(true));
+
+			expect(gitEnv).toBeUndefined();
 		});
 
 		it("names a project under the home folder from ~", async () => {
@@ -295,6 +319,33 @@ describe("commandAction", () => {
 			expect(mode).toBe("machine");
 		});
 
+		it("turns a failure to build git's environment into the error document", async () => {
+			const io = fakeIo(false);
+			io.machineGitEnvironment = async () => {
+				throw new Error("no git");
+			};
+			const run = vi.fn(async () => {});
+
+			await act(run, io);
+
+			expect(documentOf(io)).toMatchObject({
+				ok: false,
+				error: { message: "no git" },
+			});
+			expect(run).not.toHaveBeenCalled();
+			expect(io.exits).toEqual([1]);
+		});
+
+		it("runs git with the machine environment over the process's", async () => {
+			let gitEnv: NodeJS.ProcessEnv | undefined;
+
+			await act(async () => {
+				gitEnv = gitCallEnvironment();
+			}, fakeIo(false));
+
+			expect(gitEnv).toEqual({ ...process.env, ...MACHINE_GIT });
+		});
+
 		it("writes exactly one JSON document, with no banner, and doesn't exit on success", async () => {
 			const io = fakeIo(false);
 
@@ -413,6 +464,175 @@ describe("commandAction", () => {
 			);
 
 			expect(documentOf(io)).toMatchObject({ ok: false, scope: "global" });
+		});
+	});
+});
+
+/** What commander wrote while parsing a program. */
+interface Written {
+	out: string;
+	err: string;
+}
+
+/**
+ * A program shaped as agntc's: no action of its own, commands added with
+ * `addCommand`, help after an error on the program alone, and exits thrown
+ * rather than taken, so a terminal parse ends in the test too.
+ */
+function probeProgram(written: Written): Command {
+	const output = {
+		writeOut: (text: string) => {
+			written.out += text;
+		},
+		writeErr: (text: string) => {
+			written.err += text;
+		},
+	};
+	const add = new Command("add")
+		.argument("<source>")
+		.addOption(jsonOption())
+		.configureOutput(output)
+		.exitOverride()
+		.action(() => {});
+	const init = new Command("init")
+		.addArgument(new Argument("[type]").choices(["skill", "pack"]))
+		.addOption(jsonOption())
+		.configureOutput(output)
+		.exitOverride()
+		.action(() => {});
+	const program = new Command("agntc")
+		.version("1.2.3")
+		.configureOutput(output)
+		.exitOverride()
+		.addCommand(add)
+		.addCommand(init)
+		.showHelpAfterError(true);
+	return program;
+}
+
+async function parse(
+	args: string[],
+	terminal: boolean,
+): Promise<{ io: FakeIo; written: Written }> {
+	const io = fakeIo(terminal);
+	const written = { out: "", err: "" };
+	await parseCommandLine(probeProgram(written), ["node", "agntc", ...args], io);
+	return { io, written };
+}
+
+describe("parseCommandLine", () => {
+	describe("in machine mode", () => {
+		it.each([
+			[["add", "--json"], "add", "missing required argument 'source'"],
+			[["add", "x", "--bogus", "--json"], "add", "unknown option '--bogus'"],
+			[
+				["init", "widget", "--json"],
+				"init",
+				"command-argument value 'widget' is invalid for argument 'type'. Allowed choices are skill, pack.",
+			],
+			[["nope", "--json"], undefined, "unknown command 'nope'"],
+			[["help", "nope", "--json"], undefined, "unknown command 'nope'"],
+			[["--", "--json"], undefined, "unknown command '--json'"],
+		])("turns %o into one error document, with no text or help, exiting 1", async (args, command, message) => {
+			const { io, written } = await parse(args, true);
+
+			expect(documentOf(io)).toEqual({
+				ok: false,
+				...(command !== undefined ? { command } : {}),
+				error: { message },
+				warnings: [],
+				notes: [],
+			});
+			expect(written).toEqual({ out: "", err: "" });
+			expect(io.exits).toEqual([1]);
+		});
+
+		it("names a command line that names no command as missing one", async () => {
+			const { io, written } = await parse(["--"], false);
+
+			expect(documentOf(io)).toEqual({
+				ok: false,
+				error: { message: "missing command" },
+				warnings: [],
+				notes: [],
+			});
+			expect(written).toEqual({ out: "", err: "" });
+			expect(io.exits).toEqual([1]);
+		});
+
+		it("is chosen when there's no terminal, without --json", async () => {
+			const { io, written } = await parse(["nope"], false);
+
+			expect(documentOf(io)).toEqual({
+				ok: false,
+				error: { message: "unknown command 'nope'" },
+				warnings: [],
+				notes: [],
+			});
+			expect(written.err).toBe("");
+			expect(io.exits).toEqual([1]);
+		});
+
+		it.each([
+			[["--help"], "Usage: agntc [options] [command]"],
+			[["help"], "Usage: agntc [options] [command]"],
+			[["add", "--help", "--json"], "Usage: agntc add"],
+			[["help", "add", "--json"], "Usage: agntc add"],
+		])("prints help for %o as asked, exiting 0", async (args, usage) => {
+			const { io, written } = await parse(args, false);
+
+			expect(written.out).toContain(usage);
+			expect(io.written).toEqual([]);
+			expect(io.exits).toEqual([0]);
+		});
+
+		it("prints the version as asked, exiting 0", async () => {
+			const { io, written } = await parse(["--version", "--json"], true);
+
+			expect(written.out).toBe("1.2.3\n");
+			expect(io.written).toEqual([]);
+			expect(io.exits).toEqual([0]);
+		});
+	});
+
+	it.each([
+		["at a terminal", true],
+		["in machine mode", false],
+	])("lands a bare command line on the program's help %s, exiting 0", async (_, terminal) => {
+		const { io, written } = await parse([], terminal);
+
+		expect(written).toEqual({
+			out: expect.stringContaining("Usage: agntc [options] [command]"),
+			err: "",
+		});
+		expect(io.written).toEqual([]);
+		expect(io.exits).toEqual([]);
+	});
+
+	describe("at a terminal", () => {
+		it("names an unknown command, with the program's help after it", async () => {
+			const { io, written } = await parse(["nope"], true);
+
+			expect(written.err).toMatch(
+				/^error: unknown command 'nope'\n\nUsage: agntc/,
+			);
+			expect(io.written).toEqual([]);
+			expect(io.exits).toEqual([1]);
+		});
+
+		it("leaves a command's error text as commander writes it", async () => {
+			const { io, written } = await parse(["add"], true);
+
+			expect(written.err).toBe("error: missing required argument 'source'\n");
+			expect(io.written).toEqual([]);
+			expect(io.exits).toEqual([1]);
+		});
+
+		it("prints a command's help for help <command>, exiting 0", async () => {
+			const { io, written } = await parse(["help", "add"], true);
+
+			expect(written.out).toContain("Usage: agntc add");
+			expect(io.exits).toEqual([0]);
 		});
 	});
 });
