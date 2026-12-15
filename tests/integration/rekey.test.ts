@@ -645,6 +645,158 @@ describe("a key another entry already holds", () => {
 	});
 });
 
+describe("a key held by an entry that moves later in the run", () => {
+	const HOLDER = "owner/repo/x";
+	const WAITER = "owner/repo/b/x";
+
+	/**
+	 * Two folders named x: `a/x`, a pack an older agntc keyed `owner/repo/x`,
+	 * which `add` now keys `owner/repo/a/x`; and `b/x`, a pack now a single
+	 * skill, which moves onto `owner/repo/x`. `first` is the one recorded, and
+	 * so updated, first: both are packs of one group.
+	 */
+	async function arrange(first: "holder" | "waiter"): Promise<void> {
+		await repo("owner/repo", {
+			"a/x/agntc.json": PACK,
+			"a/x/skills/p/SKILL.md": "p v2",
+			"b/x/SKILL.md": "x v2",
+		});
+		head = NEW_SHA;
+		const holder = {
+			[HOLDER]: {
+				type: "pack" as const,
+				sourceSubpath: "a/x",
+				files: [".claude/skills/p/"],
+			},
+		};
+		const waiter = {
+			[WAITER]: { type: "pack" as const, files: [".claude/skills/q/"] },
+		};
+		await recorded(
+			first === "holder" ? { ...holder, ...waiter } : { ...waiter, ...holder },
+			{
+				".claude/skills/p/SKILL.md": "p v1",
+				".claude/skills/q/SKILL.md": "q v1",
+			},
+		);
+	}
+
+	function expectBothMoved(manifest: Manifest): void {
+		expect(manifest).toEqual({
+			"owner/repo/a/x": expect.objectContaining({
+				type: "pack",
+				commit: NEW_SHA,
+				files: [".claude/skills/p/"],
+			}),
+			[HOLDER]: expect.objectContaining({
+				type: "skill",
+				sourceSubpath: "b/x",
+				commit: NEW_SHA,
+				files: [".claude/skills/x/"],
+			}),
+		});
+	}
+
+	it("moves both when the entry holding the key updates first", async () => {
+		await arrange("holder");
+
+		const run = await runMachine(updateCommand, []);
+
+		expect(run.exitCode).toBe(0);
+		expect(run.document.items).toEqual([
+			expect.objectContaining({
+				key: "owner/repo/a/x",
+				previousKey: HOLDER,
+				status: "updated",
+			}),
+			expect.objectContaining({
+				key: HOLDER,
+				previousKey: WAITER,
+				status: "updated",
+			}),
+		]);
+		expectBothMoved(await savedManifest());
+	});
+
+	const freed =
+		"owner/repo/b/x can't be updated: it would move to owner/repo/x, which is already installed. The existing install is unchanged. owner/repo/x is no longer installed after this run, so update it again: npx agntc update owner/repo/b/x";
+
+	it.each([
+		["every entry", []],
+		["a key naming both", ["owner/repo"]],
+	])("updating %s, advises the entry waiting on it to update again, and that moves it", async (_, args) => {
+		await arrange("waiter");
+
+		const run = await runMachine(updateCommand, args);
+
+		expect(run.exitCode).toBe(1);
+		expect(run.document.items).toEqual([
+			expect.objectContaining({
+				key: WAITER,
+				status: "aborted",
+				message: freed,
+			}),
+			expect.objectContaining({
+				key: "owner/repo/a/x",
+				previousKey: HOLDER,
+				status: "updated",
+			}),
+		]);
+		expect(await installed(".claude/skills/q/SKILL.md")).toBe(true);
+
+		const again = await runMachine(updateCommand, [WAITER]);
+
+		expect(again.exitCode).toBe(0);
+		expectBothMoved(await savedManifest());
+	});
+
+	it("in a terminal, queues the remove under Next as the entry aborts, then puts the advice in its place", async () => {
+		await arrange("waiter");
+
+		await expect(runUpdate(undefined, {}, ui)).rejects.toThrow();
+
+		const queued = {
+			subject: WAITER,
+			remedy: {
+				lead: "To replace that entry with it:",
+				steps: [
+					{ command: "npx agntc remove owner/repo/x" },
+					{ command: "npx agntc update owner/repo/b/x" },
+				],
+			},
+		};
+		expect(ui.next).toHaveBeenCalledExactlyOnceWith(queued);
+		expect(ui.revise).toHaveBeenCalledExactlyOnceWith(queued, {
+			subject: WAITER,
+			remedy: {
+				lead: "owner/repo/x is no longer installed after this run, so update it again:",
+				steps: [{ command: "npx agntc update owner/repo/b/x" }],
+			},
+		});
+		expect(ui.next.mock.calls[0]?.[0]).toBe(ui.revise.mock.calls[0]?.[0]);
+	});
+
+	it("advises updating again where the key's holder was removed with -y as gone upstream", async () => {
+		await arrange("waiter");
+		await repo("owner/repo", { "b/x/SKILL.md": "x v2" });
+
+		const run = await runMachine(updateCommand, ["-y"]);
+
+		expect(run.document.items).toContainEqual(
+			expect.objectContaining({ key: HOLDER, status: "gone-removed" }),
+		);
+		expect(run.document.items).toContainEqual(
+			expect.objectContaining({
+				key: WAITER,
+				status: "aborted",
+				message: expect.stringContaining(
+					"owner/repo/x is no longer installed after this run, so update it again: npx agntc update owner/repo/b/x",
+				),
+			}),
+		);
+	});
+});
+
 describe("absorption around a moved entry", () => {
 	it("a pack updating first takes over a root skill that moved into it, before it would move", async () => {
 		await repo("owner/tools", {

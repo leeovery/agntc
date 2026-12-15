@@ -44,6 +44,7 @@ export interface TestUi extends Ui {
 	header: Mock<Ui["header"]>;
 	block: Mock<(subjects: readonly BlockSubject[]) => TestBlock>;
 	next: Mock<Ui["next"]>;
+	revise: Mock<Ui["revise"]>;
 	close: Mock<Ui["close"]>;
 	cancel: Mock<Ui["cancel"]>;
 	warn: Mock<Ui["warn"]>;
@@ -119,6 +120,7 @@ export function testUi(): TestUi {
 			return block;
 		}),
 		next: vi.fn(),
+		revise: vi.fn(),
 		close: vi.fn(),
 		cancel: vi.fn(),
 		warn: vi.fn(),

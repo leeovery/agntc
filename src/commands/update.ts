@@ -32,7 +32,7 @@ import {
 	outOfConstraintMessage,
 } from "../summary.js";
 import { adviceItem } from "../terminal/next.js";
-import type { Row, RowHead } from "../terminal/types.js";
+import type { NextItem, Row, RowHead } from "../terminal/types.js";
 import type { Block, Ui } from "../ui.js";
 import type { GroupTarget, UpdateCheckResult } from "../update-check.js";
 import {
@@ -56,8 +56,14 @@ import {
 	packsFirst,
 	processGroupUpdate,
 	withAbsorptions,
+	withFreedKeys,
 } from "../update-groups.js";
-import { persistUnitOutcomes, reportOutcomes } from "../update-outcomes.js";
+import {
+	persistUnitOutcomes,
+	remedyOf,
+	reportNotes,
+	reportRemedies,
+} from "../update-outcomes.js";
 import {
 	cloneFailedRow,
 	type GroupMove,
@@ -694,7 +700,9 @@ interface StreamedWork {
  * manifest is threaded so each write is cumulative (matching disk at unit
  * boundaries). A member an earlier unit's pack absorbed is left out, even
  * when that pack moved onto its key, and a unit left with no members doesn't
- * run.
+ * run. Each unit's remedies go to Next as it settles; once every unit has
+ * run, an entry stopped by a key another entry held is advised again where
+ * that entry no longer holds it.
  */
 async function streamActionedWork(
 	work: WorkItem[],
@@ -705,6 +713,7 @@ async function streamActionedWork(
 ): Promise<StreamedWork> {
 	const outcomes: PluginOutcome[] = [];
 	const drawn = new Set<EntryGroup>();
+	const queued = new Map<PluginOutcome, NextItem>();
 	let workingManifest: Manifest = { ...manifest };
 	for (const item of work) {
 		const takenOver = new Set(outcomes.flatMap(absorbedBy));
@@ -721,8 +730,33 @@ async function streamActionedWork(
 		}
 		outcomes.push(...unit.outcomes);
 		workingManifest = unit.manifest;
+		for (const [outcome, next] of reportRemedies(
+			unit.outcomes,
+			run.ui,
+			run.home,
+		)) {
+			queued.set(outcome, next);
+		}
 	}
-	return { outcomes, drawn };
+	const advised = withFreedKeys(outcomes, workingManifest, run.scope.name);
+	reviseRemedies(outcomes, advised, queued, run);
+	return { outcomes: advised, drawn };
+}
+
+/** Puts the remedy of each outcome `advised` changed in place of the one queued for it. */
+function reviseRemedies(
+	outcomes: PluginOutcome[],
+	advised: PluginOutcome[],
+	queued: Map<PluginOutcome, NextItem>,
+	{ ui, home }: UpdateRun,
+): void {
+	outcomes.forEach((outcome, at) => {
+		const was = queued.get(outcome);
+		const now = advised[at] === outcome ? null : remedyOf(advised[at]!, home);
+		if (was !== undefined && now !== null) {
+			ui.revise(was, now);
+		}
+	});
 }
 
 /**
@@ -752,7 +786,7 @@ interface StreamedUnit {
  * Runs one updatable group under a task in its row's place, saying where it
  * updates to, through {@link processGroupUpdate}'s one clone. Its manifest is
  * written, members found gone upstream are asked about (the task pauses for
- * the question), and its notes and remedies are raised before the task
+ * the question), and its notes are raised before the task
  * settles into the group's row, so the notes print under it.
  *
  * A clone failure is group-fatal: the row names it and every member it took
@@ -792,7 +826,7 @@ async function streamGroupWork(
 		manifest,
 		run,
 	);
-	reportOutcomes(unit.outcomes, ui, run.home);
+	reportNotes(unit.outcomes, ui);
 	if (result.cloneFailed) {
 		const keys = item.updating.map(({ key }) => key);
 		task.settle(cloneFailedRow(head, result.reason, keys));
@@ -899,7 +933,7 @@ async function streamLocalWork(
 		outcome,
 	]);
 	const unit = await settleGoneMembers([outcome], [member], manifest, run);
-	reportOutcomes(unit.outcomes, run.ui, run.home);
+	reportNotes(unit.outcomes, run.ui);
 	task.settle(localRow(head, { outcome: unit.outcomes[0]! }));
 	return unit;
 }

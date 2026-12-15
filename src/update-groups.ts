@@ -4,6 +4,7 @@ import {
 	buildCopySafetyMessage,
 	type CloneReinstallResult,
 	cloneRepoOnce,
+	freedKeyMessage,
 	isCloneReinstallFailure,
 	mapCloneFailure,
 	recordCopyFailure,
@@ -164,7 +165,12 @@ export type PluginOutcome =
 	| { status: "check-failed"; key: string }
 	| ({ status: "failed"; key: string } & Told)
 	| ({ status: "copy-failed"; key: string; absorbed: string[] } & Told)
-	| ({ status: "aborted"; key: string } & Told)
+	| ({
+			status: "aborted";
+			key: string;
+			/** The key another entry held, which the entry would have moved to. */
+			takenKey?: string;
+	  } & Told)
 	| ({ status: "blocked"; key: string } & Told)
 	| { status: "constrained-no-match"; key: string }
 	| ({ status: "gone-kept"; key: string; flags?: string[] } & Told)
@@ -345,6 +351,30 @@ export function withAbsorptions(outcomes: PluginOutcome[]): PluginOutcome[] {
 }
 
 /**
+ * Re-advises each entry aborted on a key another entry held where `manifest`,
+ * the run's last, no longer holds that key: the entry in the way moved or
+ * went later in the run, so the entry is told to update again rather than
+ * remove it.
+ */
+export function withFreedKeys(
+	outcomes: PluginOutcome[],
+	manifest: Manifest,
+	scope: ScopeName,
+): PluginOutcome[] {
+	return outcomes.map((outcome) =>
+		outcome.status === "aborted" &&
+		outcome.takenKey !== undefined &&
+		outcome.message !== undefined &&
+		!(outcome.takenKey in manifest)
+			? {
+					...outcome,
+					...told(freedKeyMessage(outcome.message, outcome.takenKey, scope)),
+				}
+			: outcome,
+	);
+}
+
+/**
  * Maps a {@link CloneReinstallResult} (from the shared reinstall half) plus the
  * member's key/entry to a {@link PluginOutcome}, using `status` as the single
  * cross-boundary discriminator. Factored out of `processLocalUpdate` so the
@@ -390,6 +420,7 @@ export function mapReinstallResultToOutcome(
 			onAborted: (abort) => ({
 				status: "aborted",
 				key,
+				...(abort.takenKey !== undefined ? { takenKey: abort.takenKey } : {}),
 				...told(buildAbortMessage(key, entry, abort, scope, version)),
 			}),
 			onBlocked: (reason) => ({

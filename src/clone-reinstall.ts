@@ -324,6 +324,23 @@ export function buildAbortMessage(
 }
 
 /**
+ * The report for an entry `aborted` because `takenKey` was held, once the
+ * entry holding it has moved or gone later in the same run: what stopped it
+ * is unchanged, and a second update moves it there.
+ */
+export function freedKeyMessage(
+	aborted: SubjectMessage,
+	takenKey: string,
+	scope: ScopeName,
+): SubjectMessage {
+	const key = aborted.subject;
+	return entryMessage(key, aborted.detail, {
+		lead: `${takenKey} is no longer installed after this run, so update it again:`,
+		steps: [{ command: agntcCommand(scope, "update", [key]) }],
+	});
+}
+
+/**
  * A message opening with the entry's key, then `detail`. Its sentence runs
  * the remedy on after the lead: its steps joined by `then`, a choice as
  * `one of: <a> or <b>`, so no alternative reads as a shell sequence.

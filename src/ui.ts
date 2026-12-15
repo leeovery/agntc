@@ -191,6 +191,11 @@ export interface Ui {
 	/** Queues a remedy for the Next section the run closes with. */
 	next(item: NextItem): void;
 	/**
+	 * Puts `now` where `was`, queued by {@link next}, stands. Once Next has
+	 * been drawn there is nothing to revise.
+	 */
+	revise(was: NextItem, now: NextItem): void;
+	/**
 	 * Closes the run. More than one outcome, or anything queued, gives the
 	 * Next section, a rule and the tally; with no outcome, Next alone, as
 	 * there's nothing to count; otherwise the run ends on its row.
@@ -285,6 +290,7 @@ export class MachineUi implements Ui {
 
 	header = ignore;
 	next = ignore;
+	revise = ignore;
 	close = ignore;
 	cancel = ignore;
 

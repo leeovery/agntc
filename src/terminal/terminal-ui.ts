@@ -219,6 +219,13 @@ export class TerminalUi implements Ui {
 		this.queued.push(item);
 	}
 
+	revise(was: NextItem, now: NextItem): void {
+		const at = this.queued.indexOf(was);
+		if (at !== -1) {
+			this.queued[at] = now;
+		}
+	}
+
 	close(tally: Tally): void {
 		this.finished = true;
 		const outcomes = outcomeCount(tally);
