@@ -312,6 +312,24 @@ describe("newerTags", () => {
 		).toEqual(["laravel/v0.3.0"]);
 	});
 
+	it("tells a pin at another folder's tag of its item's tags at or above that version", () => {
+		expect(newerTags(AGENTIC, "laravel/v0.2.9", "nuxt")).toEqual([]);
+		expect(
+			newerTags([...AGENTIC, "v0.2.9", "v0.3.0"], "laravel/v0.2.9", "nuxt"),
+		).toEqual(["v0.2.9", "v0.3.0"]);
+		expect(newerTags(AGENTIC, "laravel/v0.2.9", "go")).toEqual(["go/v0.3.0"]);
+		expect(
+			newerTags([...AGENTIC, "go/v0.2.9"], "laravel/v0.2.9", "go"),
+		).toEqual(["go/v0.2.9", "go/v0.3.0"]);
+	});
+
+	it("tells a pin at its own folder's tag only of greater versions", () => {
+		expect(newerTags(AGENTIC, "laravel/v0.2.9", "laravel")).toEqual([]);
+		expect(
+			newerTags(AGENTIC, "laravel/v0.2.9", "laravel/skills/eloquent"),
+		).toEqual([]);
+	});
+
 	it("is none for a pin at the newest version", () => {
 		expect(newerTags(AGENTIC, "v0.2.8", "nuxt")).toEqual([]);
 	});

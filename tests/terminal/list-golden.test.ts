@@ -23,11 +23,12 @@ vi.mock("../../src/update-check.js", async (importOriginal) => ({
 vi.mock("../../src/git-utils.js", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../src/git-utils.js")>()),
 	fetchRemoteTagRefs: vi.fn(),
+	lsRemote: vi.fn(),
 }));
 
 import { runListLoop } from "../../src/commands/list.js";
 import { cloneSource } from "../../src/git-clone.js";
-import { fetchRemoteTagRefs } from "../../src/git-utils.js";
+import { fetchRemoteTagRefs, lsRemote } from "../../src/git-utils.js";
 import type { ManifestEntry } from "../../src/manifest.js";
 import { projectScope } from "../../src/scope.js";
 import { repoFromKey } from "../../src/source-parser.js";
@@ -559,7 +560,10 @@ describe("a list of a repo releasing each folder on its own", () => {
 	 * plain tags up to v0.2.8, then `laravel/v0.2.9` and `go/v0.3.0`. Its packs
 	 * and a skill taken loose from laravel's are installed at v0.2.8, ^0.2.8.
 	 */
-	async function releasedByFolder(): Promise<void> {
+	async function releasedByFolder(
+		laterTags: string[] = [],
+		installs?: Record<string, ManifestEntry>,
+	): Promise<void> {
 		const actual = await vi.importActual<
 			typeof import("../../src/update-check.js")
 		>("../../src/update-check.js");
@@ -572,12 +576,13 @@ describe("a list of a repo releasing each folder on its own", () => {
 			{ tag: "laravel/v0.2.9", sha: NEW },
 			{ tag: "laravel/v0.2.10", sha: NEW },
 			{ tag: "go/v0.3.0", sha: NEW },
+			...laterTags.map((tag) => ({ tag, sha: NEW })),
 		]);
 		const atV028 = { ref: "v0.2.8", constraint: "^0.2.8" };
 		const pack = (skill: string) =>
 			entry(SOURCE, { ...atV028, type: "pack", files: skillFiles(skill) });
 		await write(projectDir, {
-			".agntc/manifest.json": {
+			".agntc/manifest.json": installs ?? {
 				[`${SOURCE}/laravel`]: pack("queues"),
 				[`${SOURCE}/nuxt`]: pack("nitro"),
 				[`${SOURCE}/go`]: pack("goroutines"),
@@ -605,6 +610,35 @@ describe("a list of a repo releasing each folder on its own", () => {
 			"     eloquent   skill   v0.2.8 ^0.2.8   ↑ laravel/v0.2.10",
 			"",
 			" ↑↓ move   ⏎ manage   esc done                                                            2 updates",
+		]);
+
+		await session.answer(DASHBOARD, KEY.escape);
+		await session.ended;
+	});
+
+	it.each([
+		["no plain tag of that version yet", [], "✓ up to date"],
+		["a plain tag of that version", ["v0.2.9"], "! newer tags"],
+	])("tells a pin at another folder's tag, with %s, of its own tags from that version", async (_, laterTags, nuxt) => {
+		const pinned = (skill: string) =>
+			entry(SOURCE, {
+				ref: "laravel/v0.2.9",
+				type: "pack",
+				files: [`.claude/skills/${skill}/`],
+			});
+		await releasedByFolder(laterTags, {
+			[`${SOURCE}/laravel`]: pinned("queues"),
+			[`${SOURCE}/nuxt`]: pinned("nitro"),
+		});
+		vi.mocked(lsRemote).mockResolvedValue({
+			stdout: `${NEW}\trefs/tags/laravel/v0.2.9\n`,
+			stderr: "",
+		});
+		const session = new Session();
+
+		expect((await session.asking(DASHBOARD)).slice(4, 6)).toEqual([
+			" ▌   laravel   pack   laravel/v0.2.9   ! newer tags",
+			`     nuxt      pack   laravel/v0.2.9   ${nuxt}`,
 		]);
 
 		await session.answer(DASHBOARD, KEY.escape);

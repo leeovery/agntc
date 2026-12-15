@@ -1,5 +1,11 @@
 import { compare, gt, gte, maxSatisfying } from "semver";
-import { itemTags, readTag, tagVersion } from "./release-tags.js";
+import {
+	itemTags,
+	readTag,
+	releasableOf,
+	type TagReading,
+	tagVersion,
+} from "./release-tags.js";
 
 /**
  * The version tags of the item at `path` keyed by the version inside each, the
@@ -128,21 +134,35 @@ export function resolveLatestVersion(
  * The tags of the item at `path` holding a greater version than `pin`, oldest
  * first by version, never by their place in the list (`ls-remote` puts
  * `v0.10.0` before `v0.2.0`). A plain pin under a folder that has since gained
- * tags is told of the folder's.
+ * tags is told of the folder's. A pin at another folder's tag is told of the
+ * item's tags at its version too.
  *
  * A pin with no version inside (`v1.0`, `v4`, `release-1.0`) can't be
  * compared, so it is told of the tags listed after it, folder tags left out,
  * and of none where the list doesn't hold it.
  */
 export function newerTags(tags: string[], pin: string, path = ""): string[] {
-	const pinned = tagVersion(pin);
+	const pinned = readTag(pin);
 	if (pinned === null) {
 		return listedAfter(tags, pin);
 	}
+	const newer = isForeignPin(pinned, tags, path) ? gte : gt;
 	return [...normalizeTags(tags, path)]
-		.filter(([version]) => gt(version, pinned))
+		.filter(([version]) => newer(version, pinned.version))
 		.sort(([a], [b]) => compare(a, b))
 		.map(([, tag]) => tag);
+}
+
+/**
+ * A pin at another folder's tag, as a pick under a menu over releasables
+ * records: no version of the item's, so the item's tag at its version is newer.
+ */
+function isForeignPin(
+	pinned: TagReading,
+	tags: readonly string[],
+	path: string,
+): boolean {
+	return pinned.folder !== null && pinned.folder !== releasableOf(tags, path);
 }
 
 function listedAfter(tags: string[], pin: string): string[] {

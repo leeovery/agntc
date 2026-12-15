@@ -954,6 +954,7 @@ describe("a repo releasing each folder on its own", () => {
 	 */
 	async function releasedByFolder(
 		installs: Record<string, ManifestEntry> = INSTALLS(),
+		laterTags: string[] = [],
 	): Promise<void> {
 		await repo(
 			SOURCE,
@@ -971,6 +972,7 @@ describe("a repo releasing each folder on its own", () => {
 			...OLD_TAGS.map((tag) => ({ tag, sha: OLD })),
 			{ tag: "laravel/v0.2.9", sha: NEW },
 			{ tag: "go/v0.3.0", sha: NEW },
+			...laterTags.map((tag) => ({ tag, sha: NEW })),
 		];
 		vi.mocked(listTagsOnce).mockResolvedValue(
 			new Map([[`https://github.com/${SOURCE}.git`, { ok: true, tags }]]),
@@ -1090,6 +1092,41 @@ describe("a repo releasing each folder on its own", () => {
 			commit: NEW,
 		});
 		expect(recorded[`${SOURCE}/nuxt`]).toMatchObject({ ref: "v0.2.8" });
+	});
+
+	// A menu over releasables pins every pick at the ref given, so `nuxt` can
+	// sit at laravel's tag: no version of its own, so its tag at 0.2.9 is newer.
+	it.each([
+		["no plain tag of that version yet", [], []],
+		["a plain tag of that version", ["v0.2.9"], ["v0.2.9"]],
+	])("tells a pin at another folder's tag, with %s, of its own tags from that version", async (_, laterTags, newer) => {
+		const pinned = (skill: string) =>
+			entry(SOURCE, {
+				ref: "laravel/v0.2.9",
+				commit: NEW,
+				type: "pack",
+				files: skillFiles(skill),
+			});
+		await releasedByFolder(
+			{
+				[`${SOURCE}/laravel`]: pinned("queues"),
+				[`${SOURCE}/nuxt`]: pinned("nitro"),
+			},
+			laterTags,
+		);
+		const ui = new MachineUi("update", "project");
+
+		await runUpdate(undefined, {}, ui, projectScope(projectDir));
+
+		const nuxt = newer.length
+			? { status: "newer-tags", newerTags: newer }
+			: { status: "up-to-date" };
+		expect(ui.document(0)).toMatchObject({
+			items: [
+				{ key: `${SOURCE}/laravel`, status: "up-to-date" },
+				{ key: `${SOURCE}/nuxt`, ...nuxt },
+			],
+		});
 	});
 
 	it("reports the same run in machine mode", async () => {
