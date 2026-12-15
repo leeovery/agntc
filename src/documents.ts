@@ -1,3 +1,4 @@
+import type { AddOutcome } from "./add-render.js";
 import type {
 	FoundPack,
 	FoundSkill,
@@ -25,6 +26,10 @@ export interface AddItemJson {
 	type: EntryType;
 	path: string;
 	status: ItemOutcome["status"];
+	/** The version an item resolved to on its own, where each pick resolves apart. */
+	ref?: string | null;
+	commit?: string | null;
+	constraint?: string | null;
 	files?: string[];
 	reason?: string;
 	flags?: string[];
@@ -34,13 +39,25 @@ export interface AddBody extends SourceJson {
 	items: AddItemJson[];
 }
 
-export function addBody(source: SourceJson, outcomes: ItemOutcome[]): AddBody {
+export function addBody(source: SourceJson, outcomes: AddOutcome[]): AddBody {
 	return { ...source, items: outcomes.map(addItem) };
 }
 
-function addItem(outcome: ItemOutcome): AddItemJson {
-	const { key, kind, path, status } = outcome;
-	const item: AddItemJson = { key, type: kind, path, status };
+function addItem(outcome: AddOutcome): AddItemJson {
+	const { key, kind, path, status, version } = outcome;
+	const item: AddItemJson = {
+		key,
+		type: kind,
+		path,
+		status,
+		...(version === undefined
+			? {}
+			: {
+					ref: version.ref,
+					commit: version.commit,
+					constraint: version.constraint ?? null,
+				}),
+	};
 	if (outcome.status === "installed") {
 		return { ...item, files: outcome.files };
 	}

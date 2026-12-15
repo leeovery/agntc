@@ -8,14 +8,17 @@ import {
 	takenOverRemoved,
 } from "../absorb.js";
 import {
+	type AddOutcome,
 	addedRow,
 	addTally,
 	askedRow,
 	holdings,
 	listedRow,
+	menuReadHead,
 	offerChoices,
 	packKind,
 	pickedDetail,
+	type SourceVersion,
 	sourceHead,
 	sourceSubject,
 	stoppedRow,
@@ -42,6 +45,7 @@ import {
 	conflictPolicy,
 } from "../clear-conflicts.js";
 import { commandAction, globalOption, jsonOption } from "../command-action.js";
+import { computeClaims } from "../compute-incoming-files.js";
 import { checkItemLinks, copyItem } from "../copy-item.js";
 import { packCounts } from "../copy-pack.js";
 import { type CopySource, PathTraversalError } from "../copy-safety.js";
@@ -64,6 +68,7 @@ import { ExitSignal } from "../exit-signal.js";
 import { cleanupTempDir, cloneSource } from "../git-clone.js";
 import { fetchDefaultBranch, fetchRemoteTags } from "../git-utils.js";
 import {
+	clashLines,
 	type InstallItem,
 	itemPath,
 	type KeyedItem,
@@ -89,7 +94,7 @@ import {
 	sentence,
 } from "../message.js";
 import { nukeManifestFiles } from "../nuke-files.js";
-import { releasableOf } from "../release-tags.js";
+import { releasableOf, releasables } from "../release-tags.js";
 import {
 	agntcCommand,
 	homeShortened,
@@ -136,11 +141,38 @@ interface FetchedSource {
 	commit: string | null;
 	cloneUrl: string | null;
 	constraint: string | undefined;
+	/** Set where each pick resolves its own version and installs from a clone of its own. */
+	releases?: Releases;
 }
 
 interface TagResolutionResult {
 	parsed: ParsedSource;
 	constraint: string | undefined;
+	/** Set where releasables sit below the added path, which is then read at the default branch's head. */
+	releases?: Releases;
+}
+
+/**
+ * Where releasables sit below the added path: the source as given and the
+ * repo's tags, over which each pick resolves its own version.
+ */
+interface Releases {
+	given: TaggedSource;
+	tags: string[];
+}
+
+/** A source whose versions resolve over the repo's tags: a remote one, but for a tree URL, whose ref is given. */
+type TaggedSource = Exclude<ParsedSource, { type: "local-path" | "tree-url" }>;
+
+/** A version resolved: its ref, null to track HEAD, and any constraint it records. */
+interface Resolved {
+	ref: string | null;
+	constraint: string | undefined;
+}
+
+/** A constraint none of an item's tags satisfies. */
+interface Unmet {
+	unmet: string;
 }
 
 const ENGINE_ERRORS = [StartPathError, PathTraversalError, PackConflictError];
@@ -205,55 +237,86 @@ interface Picked {
 	offered?: number;
 }
 
-/** Versions resolve over the tags of the added path's releasable, its folder tags else the plain tags. */
+/**
+ * Versions resolve over the tags of the added path's releasable, its folder
+ * tags else the plain tags. Where releasables sit below the added path, the
+ * source is read at the default branch's head and each pick resolves apart.
+ */
 export async function resolveTagConstraint(
 	parsed: ParsedSource,
 ): Promise<TagResolutionResult> {
 	if (parsed.type === "local-path" || parsed.type === "tree-url") {
 		return { parsed, constraint: undefined };
 	}
-	const url = resolveCloneUrl(parsed);
+	const tags = await listTags(parsed);
 	const path = parsed.startPath ?? "";
-
-	if (parsed.ref !== null) {
-		const ref = await releaseRef(url, parsed.ref, path);
-		return { parsed: { ...parsed, ref }, constraint: undefined };
-	}
-
-	const tags = await fetchRemoteTags(url);
-	if (parsed.constraint !== null) {
-		const resolved = resolveVersion(parsed.constraint, tags, path);
-		if (resolved === null) {
-			throw new Error(
-				`No tags satisfy constraint ${parsed.constraint} for ${parsed.manifestKey}`,
-			);
-		}
+	if (releasedBelow(tags, path)) {
 		return {
-			parsed: { ...parsed, ref: resolved.tag },
-			constraint: parsed.constraint,
+			parsed: { ...parsed, ref: null },
+			constraint: undefined,
+			releases: { given: parsed, tags },
 		};
 	}
-
-	const latest = resolveLatestVersion(tags, path);
-	if (latest === null) {
-		return { parsed, constraint: undefined };
+	const resolved = resolveOver(parsed, tags, path);
+	if ("unmet" in resolved) {
+		throw new Error(noTagsSatisfy(resolved.unmet, parsed.manifestKey));
 	}
 	return {
-		parsed: { ...parsed, ref: latest.tag },
-		constraint: `^${latest.version}`,
+		parsed: { ...parsed, ref: resolved.ref },
+		constraint: resolved.constraint,
 	};
 }
 
 /** A listing that fails mustn't break a ref add: the ref is taken as given. */
-async function releaseRef(
-	url: string,
+function listTags(parsed: TaggedSource): Promise<string[]> {
+	const listing = fetchRemoteTags(resolveCloneUrl(parsed));
+	return parsed.ref === null ? listing : listing.catch((): string[] => []);
+}
+
+function releasedBelow(tags: readonly string[], path: string): boolean {
+	return [...releasables(tags)].some(
+		(folder) => path === "" || folder.startsWith(`${path}/`),
+	);
+}
+
+/**
+ * The version `given` asks for, over the tags of the item at `path`: a bare
+ * add's newest stable version with its caret, else HEAD where it has none; a
+ * constraint's best match, unmet where none matches; a ref as its releasable's
+ * `<folder>/<ref>` where the repo has that tag, else as given.
+ */
+function resolveOver(
+	given: TaggedSource,
+	tags: string[],
+	path: string,
+): Resolved | Unmet {
+	if (given.ref !== null) {
+		return { ref: releaseRef(tags, given.ref, path), constraint: undefined };
+	}
+	if (given.constraint !== null) {
+		const match = resolveVersion(given.constraint, tags, path);
+		return match === null
+			? { unmet: given.constraint }
+			: { ref: match.tag, constraint: given.constraint };
+	}
+	const latest = resolveLatestVersion(tags, path);
+	return latest === null
+		? { ref: null, constraint: undefined }
+		: { ref: latest.tag, constraint: `^${latest.version}` };
+}
+
+function releaseRef(
+	tags: readonly string[],
 	ref: string,
 	path: string,
-): Promise<string> {
-	const tags = await fetchRemoteTags(url).catch((): string[] => []);
+): string {
 	const releasable = releasableOf(tags, path);
 	const folderTag = `${releasable}/${ref}`;
 	return releasable !== null && tags.includes(folderTag) ? folderTag : ref;
+}
+
+function noTagsSatisfy(constraint: string, key: string): string {
+	return `No tags satisfy constraint ${constraint} for ${key}`;
 }
 
 export async function runAdd(
@@ -272,15 +335,17 @@ export async function runAdd(
 		return ui.fail(failure(selection.message));
 	}
 
-	let tempDir: string | undefined;
+	const tempDirs: string[] = [];
 
 	try {
 		const typed = await parseSource(source);
-		const { parsed, constraint } = await resolveTagConstraint(typed);
-		const fetched = await fetchSource(parsed, ui);
-		tempDir = fetched.tempDir;
+		const read = await resolveTagConstraint(typed);
+		const fetched = await fetchSource(read.parsed, ui);
+		if (fetched.tempDir !== undefined) {
+			tempDirs.push(fetched.tempDir);
+		}
 
-		const src = describeSource(typed, parsed, constraint, fetched);
+		const src = describeSource(typed, read, fetched);
 		if (options.list) {
 			await listSource(src, selection.selection, scope.name, ui);
 			return;
@@ -291,8 +356,15 @@ export async function runAdd(
 		const policy = conflictPolicy(options.overwrite === true, ui.mode);
 		await owingRow(row, ui, async (ui) => {
 			const picked = await pickItems(chosen, src, row, ui);
+			const placed = await placePicks(picked, src, {
+				scope: scope.name,
+				row,
+				ui,
+				forcePack: selection.selection.kind === "pack",
+				tempDirs,
+			});
 			await installItems(
-				picked,
+				placed,
 				src,
 				installed,
 				{ policy, scope, ui, home: homedir() },
@@ -305,7 +377,7 @@ export async function runAdd(
 		}
 		ui.fail(failure(errorMessage(err)));
 	} finally {
-		if (tempDir) {
+		for (const tempDir of tempDirs) {
 			await cleanupTempDir(tempDir).catch(() => {});
 		}
 	}
@@ -335,8 +407,7 @@ async function fetchSource(
  */
 function describeSource(
 	typed: ParsedSource,
-	parsed: ParsedSource,
-	constraint: string | undefined,
+	{ parsed, constraint, releases }: TagResolutionResult,
 	fetched: { root: string; commit: string | null },
 ): FetchedSource {
 	const version = typed.constraint ?? typed.ref;
@@ -347,6 +418,7 @@ function describeSource(
 		commit: fetched.commit,
 		constraint,
 		...(version !== null ? { version } : {}),
+		...(releases !== undefined ? { releases } : {}),
 	};
 	if (parsed.type === "local-path") {
 		return {
@@ -407,7 +479,9 @@ function headOf(src: FetchedSource, items: readonly InstallItem[]): RowHead {
 			? `${src.key}/${src.startPath}`
 			: src.key;
 	const subject = src.cloneUrl === null ? homeShortened(key, homedir()) : key;
-	return sourceHead(subject, src);
+	return src.releases === undefined
+		? sourceHead(subject, src)
+		: menuReadHead(subject, src.commit!);
 }
 
 /** Shows what the source holds, as the menu would offer it, and installs nothing. */
@@ -673,20 +747,244 @@ function refuse(
 	);
 }
 
+/** What a pick installs from, or why it can't install. */
+type Placement =
+	| { keyed: KeyedItem; src: FetchedSource }
+	| { outcome: ItemOutcome };
+
+/** The picks placed, with the version each resolved to on its own, by key. */
+interface Placed extends Picked {
+	placements: Placement[];
+	versions: ReadonlyMap<string, SourceVersion>;
+}
+
+interface PlaceContext {
+	scope: ScopeName;
+	row: SourceRow;
+	ui: Ui;
+	/** Whether `--pack` was given: its one pick, at the added path, is walked again as a pack. */
+	forcePack: boolean;
+	/** Every clone the run makes, removed when it ends. */
+	tempDirs: string[];
+}
+
+/**
+ * Where releasables sit below the added path, each pick resolves its version
+ * over its own tags and installs from a clone at that version, one clone per
+ * distinct ref; a pick tracking HEAD installs from the menu's. Elsewhere every
+ * pick installs from the source as read.
+ */
+async function placePicks(
+	picked: Picked,
+	src: FetchedSource,
+	ctx: PlaceContext,
+): Promise<Placed> {
+	const { releases } = src;
+	if (releases === undefined) {
+		return {
+			...picked,
+			placements: picked.items.map((keyed) => ({ keyed, src })),
+			versions: new Map(),
+		};
+	}
+	const resolved = picked.items.map((keyed) => ({
+		keyed,
+		version: resolveOver(releases.given, releases.tags, itemPath(keyed.item)),
+	}));
+	const clones = await cloneRefs(
+		resolved.flatMap(({ version }) =>
+			"unmet" in version || version.ref === null ? [] : [version.ref],
+		),
+		src,
+		releases,
+		ctx,
+	);
+	const placements: Placement[] = [];
+	const versions = new Map<string, SourceVersion>();
+	for (const { keyed, version } of resolved) {
+		const placed = await placePick(keyed, version, clones, src, ctx);
+		placements.push(placed.placement);
+		if (placed.version !== undefined) {
+			versions.set(keyed.key, placed.version);
+		}
+	}
+	const clashes = clashLines(
+		placements.flatMap((placement) =>
+			"keyed" in placement ? [placement.keyed] : [],
+		),
+		src.rootName,
+	);
+	if (clashes.length > 0) {
+		return refuse(src, clashes.join("\n"), ctx.ui);
+	}
+	return { ...picked, placements, versions };
+}
+
+/** Each distinct ref cloned once, under progress in the source's row: the source at it, or why its clone failed. */
+async function cloneRefs(
+	refs: readonly string[],
+	src: FetchedSource,
+	releases: Releases,
+	{ row, tempDirs }: PlaceContext,
+): Promise<Map<string, FetchedSource | string>> {
+	const clones = new Map<string, FetchedSource | string>();
+	for (const ref of new Set(refs)) {
+		const cloning = row.block.task({ ...row.head, text: `cloning ${ref}…` });
+		try {
+			const { tempDir, commit } = await cloneSource({
+				...releases.given,
+				ref,
+			});
+			tempDirs.push(tempDir);
+			clones.set(ref, { ...src, root: tempDir, ref, commit });
+		} catch (err) {
+			clones.set(ref, errorMessage(err));
+		} finally {
+			cloning.clear();
+		}
+	}
+	return clones;
+}
+
+/**
+ * A pick at the version it resolved to: from the menu's clone where it tracks
+ * HEAD, else found again in its own clone. It fails where no tag of its
+ * satisfies the constraint, its clone failed, or its clone doesn't hold it.
+ */
+async function placePick(
+	keyed: KeyedItem,
+	resolved: Resolved | Unmet,
+	clones: ReadonlyMap<string, FetchedSource | string>,
+	src: FetchedSource,
+	ctx: PlaceContext,
+): Promise<{ placement: Placement; version?: SourceVersion }> {
+	if ("unmet" in resolved) {
+		return {
+			placement: failedPick(keyed, noTagsSatisfy(resolved.unmet, keyed.key)),
+		};
+	}
+	if (resolved.ref === null) {
+		return { placement: { keyed, src }, version: versionOf(src) };
+	}
+	const clone = clones.get(resolved.ref)!;
+	if (typeof clone === "string") {
+		return {
+			placement: failedPick(keyed, clone),
+			version: { ...resolved, commit: null },
+		};
+	}
+	const from = { ...clone, constraint: resolved.constraint };
+	const found = await refind(keyed, from, ctx.forcePack);
+	return {
+		placement:
+			found === null
+				? failedPick(keyed, await missingPick(keyed, from, ctx))
+				: { keyed: found, src: from },
+		version: versionOf(from),
+	};
+}
+
+function versionOf({ ref, commit, constraint }: FetchedSource): SourceVersion {
+	return { ref, commit, constraint };
+}
+
+/**
+ * The pick as its clone holds it: the walk from its path there must give one
+ * item of its kind at that path, keyed as before and claiming what it holds
+ * there. Null where it doesn't.
+ */
+async function refind(
+	keyed: KeyedItem,
+	from: FetchedSource,
+	forcePack: boolean,
+): Promise<KeyedItem | null> {
+	const path = itemPath(keyed.item);
+	const found = await discover(from.root, {
+		startPath: path,
+		forcePack,
+		rootName: from.rootName,
+	}).catch((err: unknown) => {
+		if (ENGINE_ERRORS.some((engineError) => err instanceof engineError)) {
+			return null;
+		}
+		throw err;
+	});
+	const items = found === null ? [] : offeredItems(found);
+	const item = items.length === 1 ? items[0] : undefined;
+	if (
+		item === undefined ||
+		item.kind !== keyed.item.kind ||
+		itemPath(item) !== path
+	) {
+		return null;
+	}
+	return { ...keyed, item, claims: await computeClaims(item, from.root) };
+}
+
+/** Why a pick isn't in its clone, and how to add it from the default branch, as a start path missing from a release says it. */
+async function missingPick(
+	{ item, key }: KeyedItem,
+	from: FetchedSource,
+	{ scope, forcePack }: PlaceContext,
+): Promise<SubjectMessage> {
+	const path = itemPath(item);
+	const branch = await fetchDefaultBranch(from.cloneUrl!).catch(() => null);
+	const add = agntcCommand(scope, "add", [
+		locateSource(
+			addSourceFor(from.key, from.cloneUrl),
+			path,
+			branch ?? "<branch>",
+		),
+		...(forcePack ? ["--pack"] : []),
+	]);
+	const detail = `isn't at ${pathLabel(path, from.rootName)} in ${from.ref}`;
+	const text = `${key} ${detail}`;
+	const lead = "to add it from the default branch:";
+	return {
+		subject: key,
+		detail,
+		text,
+		remedy: { lead, steps: [{ command: add }] },
+		plain: `${text}; ${lead} ${add}`,
+	};
+}
+
+function failedPick(
+	keyed: KeyedItem,
+	reason: string | SubjectMessage,
+): Placement {
+	return { outcome: failedOutcome(identify(keyed), reason) };
+}
+
+/** A failed item's outcome: why, and the remedy apart where the reason has one. */
+function failedOutcome(
+	identity: ItemIdentity,
+	reason: string | SubjectMessage,
+): ItemOutcome {
+	return {
+		...identity,
+		status: "failed",
+		reason: plainText(reason),
+		...(typeof reason === "string" ? {} : { message: reason }),
+	};
+}
+
 /**
  * Installs each item as its own manifest entry, then draws the source's row.
  * An item that fails or is stopped doesn't stop the others, and the command
  * exits non-zero after the close if any did.
  */
 async function installItems(
-	{ items, offered }: Picked,
+	{ items, offered, placements, versions }: Placed,
 	src: FetchedSource,
 	installed: Manifest,
 	context: InstallContext,
 	row: SourceRow,
 ): Promise<void> {
 	const { ui, home } = context;
-	const outcomes = await checkAndCopy(items, src, installed, context, row);
+	const outcomes = (
+		await checkAndCopy(placements, src, installed, context, row)
+	).map((outcome) => withVersion(outcome, versions));
 	row.draw(
 		addedRow(
 			row.head,
@@ -706,13 +1004,23 @@ async function installItems(
 	}
 }
 
+/** An outcome with the version its item resolved to on its own, where it did. */
+function withVersion(
+	outcome: ItemOutcome,
+	versions: ReadonlyMap<string, SourceVersion>,
+): AddOutcome {
+	const version = versions.get(outcome.key);
+	return version === undefined ? outcome : { ...outcome, version };
+}
+
 /**
- * Every item is checked before any install is touched; then those clear to
- * copy are copied, under progress in the source's row, and the manifest
- * written. The outcomes, in the order they came.
+ * Every item is checked, against the source it installs from, before any
+ * install is touched; then those clear to copy are copied, under progress in
+ * the source's row, and the manifest written. The outcomes, in the order they
+ * came.
  */
 async function checkAndCopy(
-	items: readonly KeyedItem[],
+	placements: readonly Placement[],
 	src: FetchedSource,
 	installed: Manifest,
 	{ policy, scope, ui, home }: InstallContext,
@@ -730,12 +1038,18 @@ async function checkAndCopy(
 		scope: scope.name,
 	};
 
-	for (const keyed of items) {
+	for (const placement of placements) {
+		if ("outcome" in placement) {
+			outcomes.push(placement.outcome);
+			continue;
+		}
+		const { keyed, src } = placement;
 		const checked = await checkItem(keyed, src, manifest, installRoot, ctx);
 		manifest = checked.manifest;
 		if (checked.outcome === null) {
 			cleared.push({
 				keyed,
+				src,
 				absorbs: checked.absorbs,
 				cleared: checked.cleared,
 			});
@@ -749,7 +1063,7 @@ async function checkAndCopy(
 	}
 	const notes: string[] = [];
 	for (const item of cleared) {
-		const installed = await installKeyedItem(item, src, manifest, installRoot);
+		const installed = await installKeyedItem(item, manifest, installRoot);
 		manifest = installed.manifest;
 		outcomes.push(installed.outcome);
 		notes.push(...installed.notes);
@@ -764,9 +1078,9 @@ async function checkAndCopy(
 
 /** The outcomes in the order of the items they're about, as the menu listed them. */
 function inItemOrder(
-	outcomes: readonly ItemOutcome[],
+	outcomes: readonly AddOutcome[],
 	items: readonly KeyedItem[],
-): ItemOutcome[] {
+): AddOutcome[] {
 	const order = new Map(items.map(({ key }, index) => [key, index]));
 	return [...outcomes].sort(
 		(a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0),
@@ -823,9 +1137,10 @@ interface CheckContext {
 	scope: ScopeName;
 }
 
-/** An item clear to copy, with the loose skills it takes over and what was cleared out of its way. */
+/** An item clear to copy, the source it copies from, the loose skills it takes over and what was cleared out of its way. */
 interface ClearedItem {
 	keyed: KeyedItem;
+	src: FetchedSource;
 	absorbs: string[];
 	cleared: Clearance[];
 }
@@ -860,12 +1175,7 @@ async function checkItem(
 	if (refusal !== null) {
 		return {
 			manifest,
-			outcome: {
-				...identity,
-				status: "failed",
-				reason: plainText(refusal),
-				...(typeof refusal === "string" ? {} : { message: refusal }),
-			},
+			outcome: failedOutcome(identity, refusal),
 			absorbs: [],
 			cleared: [],
 		};
@@ -1000,8 +1310,7 @@ interface InstalledItem {
  * tracked.
  */
 async function installKeyedItem(
-	{ keyed, absorbs, cleared }: ClearedItem,
-	src: FetchedSource,
+	{ keyed, src, absorbs, cleared }: ClearedItem,
 	manifest: Manifest,
 	installRoot: string,
 ): Promise<InstalledItem> {

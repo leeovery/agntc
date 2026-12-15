@@ -29,15 +29,27 @@ export interface SourceVersion {
 	constraint?: string;
 }
 
+/** An item's outcome, with the version it resolved to on its own where each pick resolves apart. */
+export type AddOutcome = ItemOutcome & { version?: SourceVersion };
+
 /** The source's row head: what it's named by, then its ref and any constraint, dim. */
-export function sourceHead(
-	subject: string,
-	{ ref, commit, constraint }: SourceVersion,
-): RowHead {
-	const meta = [formatRefLabel(ref, commit), constraint ?? ""]
+export function sourceHead(subject: string, version: SourceVersion): RowHead {
+	return { subject, meta: versionLabel(version) };
+}
+
+/**
+ * The source's row head where each pick resolves its own version: the menu's
+ * read, the default branch's short commit.
+ */
+export function menuReadHead(subject: string, commit: string): RowHead {
+	return { subject, meta: commit.slice(0, 7) };
+}
+
+/** A version as a row shows it: its ref, then any constraint. */
+function versionLabel({ ref, commit, constraint }: SourceVersion): string {
+	return [formatRefLabel(ref, commit), constraint ?? ""]
 		.filter((part) => part !== "")
 		.join(" ");
-	return { subject, meta };
 }
 
 /** An item as add's rows name it: its folder's name, and the folder it sits in where that tells it apart. */
@@ -237,7 +249,7 @@ export function listedRow(
 export function addedRow(
 	head: RowHead,
 	detail: string,
-	outcomes: readonly ItemOutcome[],
+	outcomes: readonly AddOutcome[],
 	notes: readonly SkillNote[],
 	rootName: string,
 	home: string,
@@ -310,12 +322,12 @@ function askedNotes(notes: readonly SkillNote[], rootName: string): Child[] {
 }
 
 /**
- * Its kind and counts, or why it didn't install, then what was cleared out
- * of its way, a line each; an installed skill taken from its pack with that
- * pack's note under its kind.
+ * Its kind and counts, led by its own version where it has one, or why it
+ * didn't install, then what was cleared out of its way, a line each; an
+ * installed skill taken from its pack with that pack's note under its kind.
  */
 function outcomeLines(
-	outcome: ItemOutcome,
+	outcome: AddOutcome,
 	notes: readonly SkillNote[],
 	home: string,
 ): string[] {
@@ -326,7 +338,7 @@ function outcomeLines(
 }
 
 function resultLines(
-	outcome: ItemOutcome,
+	outcome: AddOutcome,
 	notes: readonly SkillNote[],
 ): string[] {
 	if (outcome.status !== "installed") {
@@ -335,8 +347,10 @@ function resultLines(
 	const taken = notes.find(
 		(note) => note.heldBy === undefined && note.path === outcome.path,
 	);
-	const kind =
-		outcome.kind === "pack" ? packKind(outcome.assetCounts) : "skill";
+	const kind = [
+		...(outcome.version === undefined ? [] : [versionLabel(outcome.version)]),
+		outcome.kind === "pack" ? packKind(outcome.assetCounts) : "skill",
+	].join(" · ");
 	return taken === undefined ? [kind] : [kind, taken.detail];
 }
 

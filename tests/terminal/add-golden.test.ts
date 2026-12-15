@@ -24,6 +24,7 @@ vi.mock("../../src/git-clone.js", async (importOriginal) => ({
 vi.mock("../../src/git-utils.js", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../src/git-utils.js")>()),
 	fetchRemoteTags: vi.fn(),
+	fetchDefaultBranch: vi.fn(),
 }));
 
 vi.mock("../../src/copy-item.js", async (importOriginal) => ({
@@ -35,7 +36,7 @@ import { type AddOptions, runAdd } from "../../src/commands/add.js";
 import { copyItem } from "../../src/copy-item.js";
 import { ExitSignal } from "../../src/exit-signal.js";
 import { cloneSource } from "../../src/git-clone.js";
-import { fetchRemoteTags } from "../../src/git-utils.js";
+import { fetchDefaultBranch, fetchRemoteTags } from "../../src/git-utils.js";
 import { agntcCommand, projectScope } from "../../src/scope.js";
 import { TerminalUi } from "../../src/terminal/terminal-ui.js";
 import { KEY, Terminal } from "./prompts/terminal.js";
@@ -413,6 +414,88 @@ describe("an add of a folder released on its own", () => {
 			" ✓ owner/repo   laravel/v0.2.9 ^0.2.9",
 			"                                    1 pack",
 			"   └─ laravel                       pack · 2 skills",
+		]);
+	});
+});
+
+describe("an add over folders released on their own", () => {
+	const HEAD_SHA = "a1b2c3d".padEnd(40, "0");
+	const RELEASED = {
+		"go/agntc.json": PACK,
+		"go/skills/gin/SKILL.md": "",
+		"go/skills/templ/SKILL.md": "",
+		"laravel/agntc.json": PACK,
+		"laravel/skills/eloquent/SKILL.md": "",
+		"laravel/skills/queues/SKILL.md": "",
+		"laravel/skills/pest/SKILL.md": "",
+		"nuxt/agntc.json": PACK,
+		"nuxt/skills/nitro/SKILL.md": "",
+		"vue/agntc.json": PACK,
+		"vue/skills/pinia/SKILL.md": "",
+	};
+
+	/** Clones the upstream at each ref, the default branch's at HEAD_SHA, changed by what `atRef` holds for that ref. */
+	function cloneAtRefs(
+		atRef: Record<string, (dir: string) => Promise<void>> = {},
+	): void {
+		vi.mocked(cloneSource).mockImplementation(async ({ ref }) => {
+			const tempDir = await mkdtemp(join(testDir, "clone-"));
+			await cp(upstreamDir, tempDir, { recursive: true });
+			await atRef[ref ?? ""]?.(tempDir);
+			return { tempDir, commit: ref === null ? HEAD_SHA : SHA };
+		});
+	}
+
+	beforeEach(async () => {
+		await upstream(RELEASED);
+		vi.mocked(fetchRemoteTags).mockResolvedValue([
+			"v0.2.8",
+			"laravel/v0.2.9",
+			"go/v0.3.0",
+		]);
+	});
+
+	it("reads the menu at the default branch's head, each pick leading with its own version", async () => {
+		cloneAtRefs();
+
+		const { asking, ended } = await session({
+			answer: [KEY.space, KEY.down, KEY.space, KEY.enter],
+		});
+
+		expect(asking.slice(0, 3)).toEqual([
+			HEADER,
+			"",
+			" ✓ owner/repo     a1b2c3d   4 packs",
+		]);
+		expect(ended).toEqual([
+			HEADER,
+			"",
+			" ✓ owner/repo     a1b2c3d   2 of 4 installed",
+			"   ├─ go                    go/v0.3.0 ^0.3.0 · pack · 2 skills",
+			"   └─ laravel               laravel/v0.2.9 ^0.2.9 · pack · 3 skills",
+			...close("2 installed"),
+		]);
+	});
+
+	it("fails a pick missing from its tag, saying how to add it from the default branch, and installs the rest", async () => {
+		cloneAtRefs({
+			"go/v0.3.0": (dir) => rm(join(dir, "go"), { recursive: true }),
+		});
+		vi.mocked(fetchDefaultBranch).mockResolvedValue("main");
+
+		expect(await drawn({ options: { all: true } })).toEqual([
+			HEADER,
+			"",
+			" ✗ owner/repo     a1b2c3d   4 packs",
+			"   ├─ ✗ go                  isn't at go in go/v0.3.0",
+			"   ├─ ✓ laravel             laravel/v0.2.9 ^0.2.9 · pack · 3 skills",
+			"   ├─ ✓ nuxt                v0.2.8 ^0.2.8 · pack · 1 skill",
+			"   └─ ✓ vue                 v0.2.8 ^0.2.8 · pack · 1 skill",
+			"",
+			" Next",
+			"   owner/repo/go — to add it from the default branch:",
+			"     npx agntc add owner/repo/go@main",
+			...close("3 installed  ·  1 failed"),
 		]);
 	});
 });

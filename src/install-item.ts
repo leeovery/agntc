@@ -71,13 +71,26 @@ export async function keyItems(
 			claims: await computeClaims(item, root),
 		})),
 	);
-	const targetClashes = findTargetClashLines(keyed, rootName);
-	const clashes =
-		targetClashes.length > 0 ? targetClashes : findKeyClashes(keyed, rootName);
+	const clashes = clashLines(keyed, rootName);
 	if (clashes.length > 0) {
 		return { ok: false, message: clashes.join("\n") };
 	}
 	return { ok: true, items: keyed };
+}
+
+/**
+ * Why keyed items can't install together, a line each: an item's own folders
+ * or two items installing to one place or, failing that, two items sharing a
+ * key. None where they can.
+ */
+export function clashLines(
+	keyed: readonly KeyedItem[],
+	rootName: string,
+): string[] {
+	const targetClashes = findTargetClashLines(keyed, rootName);
+	return targetClashes.length > 0
+		? targetClashes
+		: findKeyClashes(keyed, rootName);
 }
 
 /**
@@ -105,7 +118,10 @@ function itemKeySuffix(item: InstallItem): string {
  * items mends that, so it can't be installed as it stands. Failing that, two
  * items claiming one place, where choosing one does.
  */
-function findTargetClashLines(keyed: KeyedItem[], rootName: string): string[] {
+function findTargetClashLines(
+	keyed: readonly KeyedItem[],
+	rootName: string,
+): string[] {
 	const own = keyed.flatMap(({ item, claims }) =>
 		findTargetClashes(claims).map(
 			(clash) =>
@@ -120,7 +136,10 @@ function findTargetClashLines(keyed: KeyedItem[], rootName: string): string[] {
 	);
 }
 
-function findKeyClashes(keyed: KeyedItem[], rootName: string): string[] {
+function findKeyClashes(
+	keyed: readonly KeyedItem[],
+	rootName: string,
+): string[] {
 	const labelsByKey = new Map<string, string[]>();
 	for (const { item, key } of keyed) {
 		const labels = labelsByKey.get(key) ?? [];
