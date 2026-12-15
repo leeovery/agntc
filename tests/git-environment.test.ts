@@ -1,9 +1,10 @@
 import * as childProcess from "node:child_process";
-import { tmpdir } from "node:os";
+import { parse } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type ConfigReader,
 	gitCallEnvironment,
+	outsideAnyRepo,
 	promptlessGitEnvironment,
 	readGlobalGitConfig,
 	setGitEnvironment,
@@ -99,23 +100,18 @@ describe("promptlessGitEnvironment", () => {
 });
 
 describe("readGlobalGitConfig", () => {
-	it("reads the key from the temp folder, in no repo, so a project's own config never counts", async () => {
-		let call: { args: readonly string[] } | undefined;
-		mockExecFile((_cmd, args, _opts, cb) => {
-			call = { args };
+	it("reads the key from the filesystem root, in no repo, so a project's own config never counts", async () => {
+		let call: { args: readonly string[]; opts: object } | undefined;
+		mockExecFile((_cmd, args, opts, cb) => {
+			call = { args, opts };
 			cb(null, "ssh -i global-key\n", "");
 		});
 
 		expect(await readGlobalGitConfig("core.sshCommand")).toBe(
 			"ssh -i global-key",
 		);
-		expect(call?.args).toEqual([
-			"-C",
-			tmpdir(),
-			"config",
-			"--get",
-			"core.sshCommand",
-		]);
+		expect(call?.args).toEqual(["config", "--get", "core.sshCommand"]);
+		expect(call?.opts).toMatchObject({ cwd: parse(process.cwd()).root });
 	});
 
 	it("is null where the key isn't set", async () => {
@@ -136,6 +132,12 @@ describe("readGlobalGitConfig", () => {
 			env?: unknown;
 		};
 		expect(opts.env).toBeUndefined();
+	});
+});
+
+describe("outsideAnyRepo", () => {
+	it("is the filesystem root", () => {
+		expect(outsideAnyRepo()).toBe(parse(process.cwd()).root);
 	});
 });
 

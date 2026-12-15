@@ -111,9 +111,6 @@ export function commandAction<A extends unknown[]>(
 		});
 		const scope = resolveScope(options.global === true, io);
 		const start = (ui: Ui) => run(ui, scope, ...args);
-		setGitEnvironment(
-			mode === "machine" ? await io.machineGitEnvironment() : undefined,
-		);
 		const exitCode =
 			mode === "machine"
 				? await runMachine(machineUi(name, scope, this), start, io)
@@ -136,12 +133,13 @@ type ExitCode = number | null;
 
 /**
  * The header first; whatever still spins at the end, however it ends, clears.
- * The run owns the process's signals throughout.
+ * The run owns the process's signals throughout. Its git runs as the user's.
  */
 async function runInteractive(
 	ui: TerminalUi,
 	start: (ui: Ui) => Promise<void>,
 ): Promise<ExitCode> {
+	setGitEnvironment(undefined);
 	ui.begin();
 	try {
 		ui.header();
@@ -167,6 +165,7 @@ function machineUi(
 	return new MachineUi(name, scoped ? scope.name : undefined);
 }
 
+/** The command under git that never stops to ask, whatever fails a document. */
 async function runMachine(
 	ui: MachineUi,
 	start: (ui: Ui) => Promise<void>,
@@ -175,6 +174,7 @@ async function runMachine(
 	let exitCode: ExitCode = null;
 	let crash: unknown;
 	try {
+		setGitEnvironment(await io.machineGitEnvironment());
 		await start(ui);
 	} catch (err) {
 		exitCode = err instanceof ExitSignal ? err.code : 1;

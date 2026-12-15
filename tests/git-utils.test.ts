@@ -1,4 +1,5 @@
 import * as childProcess from "node:child_process";
+import { parse } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setGitEnvironment } from "../src/git-environment.js";
 import {
@@ -114,6 +115,15 @@ describe("execGit", () => {
 		const call = execFileMock.mock.calls[0]!;
 		const opts = call[2] as { cwd: string };
 		expect(opts.cwd).toBe("/some/dir");
+	});
+
+	it("runs from the filesystem root, in no repo, when given no folder", async () => {
+		mockExecFileSuccess();
+
+		await execGit(["status"]);
+
+		const opts = execFileCalls()[0]![2] as { cwd: string };
+		expect(opts.cwd).toBe(parse(process.cwd()).root);
 	});
 
 	it("rejects with error containing stderr on failure", async () => {
@@ -446,6 +456,15 @@ describe("remote reads retry", () => {
 		await vi.advanceTimersByTimeAsync(1);
 		expect(execFileCalls()).toHaveLength(3);
 		await done;
+	});
+
+	it("runs from the filesystem root, so the project's own config never reaches it", async () => {
+		mockExecFileFailingFirst(0, "", "");
+
+		await settle(lsRemote([URL, "HEAD"]));
+
+		const opts = execFileCalls()[0]![2] as { cwd: string };
+		expect(opts.cwd).toBe(parse(process.cwd()).root);
 	});
 
 	it("gives every attempt the read's own 15s timeout", async () => {

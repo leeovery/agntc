@@ -29,7 +29,13 @@ function run(args: string[]): {
 		const stdout = execFileSync("node", [CLI, ...args], {
 			encoding: "utf-8",
 			cwd,
-			env: { ...process.env, NO_COLOR: "1" },
+			// Machine mode reads git's config; the developer's own never counts.
+			env: {
+				...process.env,
+				NO_COLOR: "1",
+				GIT_CONFIG_GLOBAL: "/dev/null",
+				GIT_CONFIG_NOSYSTEM: "1",
+			},
 		});
 		return { stdout, stderr: "", exitCode: 0 };
 	} catch (error: unknown) {

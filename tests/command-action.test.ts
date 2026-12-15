@@ -319,6 +319,23 @@ describe("commandAction", () => {
 			expect(mode).toBe("machine");
 		});
 
+		it("turns a failure to build git's environment into the error document", async () => {
+			const io = fakeIo(false);
+			io.machineGitEnvironment = async () => {
+				throw new Error("no git");
+			};
+			const run = vi.fn(async () => {});
+
+			await act(run, io);
+
+			expect(documentOf(io)).toMatchObject({
+				ok: false,
+				error: { message: "no git" },
+			});
+			expect(run).not.toHaveBeenCalled();
+			expect(io.exits).toEqual([1]);
+		});
+
 		it("runs git with the machine environment over the process's", async () => {
 			let gitEnv: NodeJS.ProcessEnv | undefined;
 
@@ -523,6 +540,19 @@ describe("parseCommandLine", () => {
 				ok: false,
 				...(command !== undefined ? { command } : {}),
 				error: { message },
+				warnings: [],
+				notes: [],
+			});
+			expect(written).toEqual({ out: "", err: "" });
+			expect(io.exits).toEqual([1]);
+		});
+
+		it("names a command line that names no command as missing one", async () => {
+			const { io, written } = await parse(["--"], false);
+
+			expect(documentOf(io)).toEqual({
+				ok: false,
+				error: { message: "missing command" },
 				warnings: [],
 				notes: [],
 			});

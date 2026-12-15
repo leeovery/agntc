@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
-import { gitCallEnvironment } from "./git-environment.js";
+import { gitCallEnvironment, outsideAnyRepo } from "./git-environment.js";
 
 export interface ExecGitOptions {
 	timeout?: number;
+	/** Where git runs; outside any repo when not given. */
 	cwd?: string;
 }
 
@@ -59,7 +60,7 @@ export function execGit(
 	args: string[],
 	options?: ExecGitOptions,
 ): Promise<{ stdout: string; stderr: string }> {
-	const { timeout = DEFAULT_TIMEOUT, cwd } = options ?? {};
+	const { timeout = DEFAULT_TIMEOUT, cwd = outsideAnyRepo() } = options ?? {};
 	const env = gitCallEnvironment();
 	return new Promise((resolve, reject) => {
 		execFile(

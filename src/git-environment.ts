@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
+import { parse } from "node:path";
 
 /** What a run adds to the environment of each git call it makes. */
 export type GitEnvironment = Record<string, string>;
@@ -23,21 +23,27 @@ export function gitCallEnvironment(): NodeJS.ProcessEnv | undefined {
 		: undefined;
 }
 
+/**
+ * Where a git call naming no folder of its own runs: the filesystem root,
+ * which always exists and is in no repo, so no project's own config reaches
+ * it and every call, in every mode, reads the same config a clone does.
+ */
+export function outsideAnyRepo(): string {
+	return parse(process.cwd()).root;
+}
+
 const CONFIG_TIMEOUT = 5_000;
 
 /** A key of git's config, or null where it isn't set. */
 export type ConfigReader = (key: string) => Promise<string | null>;
 
-/**
- * A key's global or system value, read from the temp folder, which is in no
- * repo: a clone never reads the project's own config, so this mustn't either.
- */
+/** A key's global or system value, read from outside any repo. */
 export const readGlobalGitConfig: ConfigReader = (key) =>
 	new Promise((resolve) => {
 		execFile(
 			"git",
-			["-C", tmpdir(), "config", "--get", key],
-			{ timeout: CONFIG_TIMEOUT },
+			["config", "--get", key],
+			{ cwd: outsideAnyRepo(), timeout: CONFIG_TIMEOUT },
 			(error, stdout) => {
 				resolve(error ? null : String(stdout).trim() || null);
 			},
