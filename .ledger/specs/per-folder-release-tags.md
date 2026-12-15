@@ -59,7 +59,7 @@ It builds on what stands: versions resolve with `semver` over cleaned tags, the 
 ## update
 
 17. A repo's tags are listed once a run, for any repo with an entry whose intent resolves through tags: a constraint, or a ref that is one of its tags. Its groups' targets read that listing; none lists again.
-18. Such entries group by clone URL, releasable and version intent (D629); HEAD and branch entries group as today, by clone URL and intent. A group's target resolves over its releasable's tags (rule 7).
+18. Such entries group by clone URL, releasable and version intent (D629); HEAD and branch entries group as today, by clone URL and intent. A group's target resolves over its releasable's tags (rule 7). A group with a releasable is labelled `<repo>/<releasable>`, with `@<intent>` only where another group shares that label (D649 (Claude's call)).
 19. Each member is categorized against its group's target as today. A constrained member at `v0.2.8` whose group resolves `laravel/v0.2.9` updates, the move reading `v0.2.8 -> laravel/v0.2.9`; the never-downgrade check compares the versions inside the tags.
 20. The single-entry check, under `update <key>` and `list`, resolves over the entry's own releasable the same way.
 
