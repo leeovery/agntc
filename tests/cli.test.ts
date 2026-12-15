@@ -187,7 +187,8 @@ describe("agntc init", () => {
 
 describe("agntc with no arguments", () => {
 	it("shows help", () => {
-		const { stdout } = run([]);
+		const { stdout, exitCode } = run([]);
+		expect(exitCode).toBe(0);
 		expect(stdout).toContain("add");
 		expect(stdout).toContain("list");
 		expect(stdout).toContain("remove");
@@ -208,7 +209,6 @@ describe("a usage error without a terminal", () => {
 	const INVALID_TYPE =
 		"command-argument value 'widget' is invalid for argument 'type'. Allowed choices are skill, pack.";
 
-	// No command takes an unknown command's --json, so commander names that.
 	it.each<[string, string[], string | undefined, string]>([
 		["a missing source", ["add", "--json"], "add", MISSING],
 		[
@@ -221,7 +221,7 @@ describe("a usage error without a terminal", () => {
 			"an unknown command",
 			["unknown-command", "--json"],
 			undefined,
-			"unknown option '--json'",
+			"unknown command 'unknown-command'",
 		],
 		[
 			"an invalid init type",
@@ -235,7 +235,7 @@ describe("a usage error without a terminal", () => {
 			"an unknown command",
 			["unknown-command"],
 			undefined,
-			"too many arguments. Expected 0 arguments but got 1.",
+			"unknown command 'unknown-command'",
 		],
 		["an invalid init type", ["init", "widget"], "init", INVALID_TYPE],
 	])("prints %s (%o) as one error document, exiting 1", (_, args, command, message) => {
@@ -253,12 +253,14 @@ describe("a usage error without a terminal", () => {
 	});
 
 	it.each([
-		[["--help", "--json"]],
-		[["add", "--help", "--json"]],
-	])("leaves %o printing help, exiting 0", (args) => {
+		[["--help", "--json"], "Usage: agntc [options] [command]"],
+		[["add", "--help", "--json"], "Usage: agntc add"],
+		[["help", "add"], "Usage: agntc add"],
+		[["help", "add", "--json"], "Usage: agntc add"],
+	])("leaves %o printing help, exiting 0", (args, usage) => {
 		const { stdout, exitCode } = run(args);
 
-		expect(stdout).toContain("Usage: agntc");
+		expect(stdout).toContain(usage);
 		expect(exitCode).toBe(0);
 	});
 

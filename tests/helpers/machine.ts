@@ -1,5 +1,10 @@
 import type { Command } from "commander";
 import { vi } from "vitest";
+import { processIo } from "../../src/command-action.js";
+import {
+	promptlessGitEnvironment,
+	setGitEnvironment,
+} from "../../src/git-environment.js";
 import type { MachineDocument } from "../../src/ui.js";
 
 export interface MachineRun {
@@ -13,7 +18,9 @@ export interface MachineRun {
 
 /**
  * Runs a commander command with `--json`, capturing stdout and the exit code
- * the way the CLI would see them.
+ * the way the CLI would see them. Its git calls never prompt, as a machine
+ * run's don't, but the developer's own git config is never read for it, and
+ * the environment ends with the run.
  */
 export async function runMachine(
 	command: Command,
@@ -36,6 +43,9 @@ export async function runMachine(
 	const exit = vi
 		.spyOn(process, "exit")
 		.mockImplementation((() => undefined) as never);
+	const machineGit = vi
+		.spyOn(processIo, "machineGitEnvironment")
+		.mockImplementation(() => promptlessGitEnvironment({}, async () => null));
 
 	let exitCode = 0;
 	try {
@@ -44,6 +54,8 @@ export async function runMachine(
 	} finally {
 		write.mockRestore();
 		exit.mockRestore();
+		machineGit.mockRestore();
+		setGitEnvironment(undefined);
 	}
 
 	const stdout = writes.join("");

@@ -1,7 +1,11 @@
 import { homedir } from "node:os";
 import { type Command, CommanderError, Option } from "commander";
 import { ExitSignal } from "./exit-signal.js";
-import { promptlessGitEnvironment, setGitEnvironment } from "./git-utils.js";
+import {
+	type GitEnvironment,
+	promptlessGitEnvironment,
+	setGitEnvironment,
+} from "./git-environment.js";
 import { globalScope, projectScope, type Scope, scopeWhere } from "./scope.js";
 import { TerminalUi } from "./terminal/terminal-ui.js";
 import type { Header } from "./terminal/types.js";
@@ -49,8 +53,8 @@ export interface CommandIo {
 	exit(code: number): void;
 	/** The Ui a terminal run draws on, opening with `header`. */
 	terminalUi(header: Header): TerminalUi;
-	/** Sets every git call the run makes to never stop and ask. */
-	gitNeverPrompts(): Promise<void>;
+	/** The environment under which a machine run's git calls never stop to ask. */
+	machineGitEnvironment(): Promise<GitEnvironment>;
 }
 
 export const processIo: CommandIo = {
@@ -64,9 +68,7 @@ export const processIo: CommandIo = {
 		}),
 	exit: (code) => process.exit(code),
 	terminalUi: (header) => new TerminalUi({ header }),
-	gitNeverPrompts: async () => {
-		setGitEnvironment(await promptlessGitEnvironment(process.env));
-	},
+	machineGitEnvironment: () => promptlessGitEnvironment(process.env),
 };
 
 export function jsonOption(): Option {
@@ -109,6 +111,9 @@ export function commandAction<A extends unknown[]>(
 		});
 		const scope = resolveScope(options.global === true, io);
 		const start = (ui: Ui) => run(ui, scope, ...args);
+		setGitEnvironment(
+			mode === "machine" ? await io.machineGitEnvironment() : undefined,
+		);
 		const exitCode =
 			mode === "machine"
 				? await runMachine(machineUi(name, scope, this), start, io)
@@ -167,7 +172,6 @@ async function runMachine(
 	start: (ui: Ui) => Promise<void>,
 	io: CommandIo,
 ): Promise<ExitCode> {
-	await io.gitNeverPrompts();
 	let exitCode: ExitCode = null;
 	let crash: unknown;
 	try {
@@ -187,13 +191,6 @@ function writeDocument(
 	return io.write(`${JSON.stringify(document, null, 2)}\n`);
 }
 
-/** commander's exits that aren't usage errors: help and the version, as asked. */
-const NOT_USAGE_ERRORS = new Set([
-	"commander.help",
-	"commander.helpDisplayed",
-	"commander.version",
-]);
-
 /** A command line commander refused, from `command` where it got that far. */
 class UsageError extends Error {
 	constructor(
@@ -205,10 +202,15 @@ class UsageError extends Error {
 }
 
 /**
- * Parses `argv` and runs the command it names. A usage error comes before any
- * action, so the mode is read from `argv` as {@link commandAction} reads it:
- * in machine mode the error is one document naming it, exiting 1, with none
- * of commander's text or help. A terminal run parses as commander does.
+ * Parses `argv` and runs the command it names; a bare command line lands on
+ * the program's help. A usage error comes before any action, so the mode is
+ * read from `argv` as {@link commandAction} reads it: in machine mode the
+ * error is one document naming it, exiting 1, with none of commander's text
+ * or help. A terminal run parses as commander does.
+ *
+ * The program has no action of its own, so commander names an unknown
+ * command as one and takes `help <command>`; it would refuse a bare command
+ * line as a missing command, so that never reaches it.
  */
 export async function parseCommandLine(
 	program: Command,
@@ -220,6 +222,10 @@ export async function parseCommandLine(
 		stdinIsTTY: io.stdinIsTTY(),
 		stdoutIsTTY: io.stdoutIsTTY(),
 	});
+	if (argv.length <= 2) {
+		program.outputHelp();
+		return;
+	}
 	if (mode === "machine") {
 		reportUsageErrorsAsThrown(program);
 	}
@@ -238,9 +244,9 @@ export async function parseCommandLine(
 }
 
 /**
- * Silences commander's error text on the program and on each command, as
- * commands added with `addCommand` inherit none of its settings, and has
- * each throw its usage errors, naming itself.
+ * Silences commander's error text and help on the program and on each
+ * command, as commands added with `addCommand` inherit none of its settings,
+ * and has each throw its usage errors, naming itself.
  */
 function reportUsageErrorsAsThrown(program: Command): void {
 	const named: [Command, CommandName | undefined][] = [
@@ -253,11 +259,31 @@ function reportUsageErrorsAsThrown(program: Command): void {
 	for (const [command, name] of named) {
 		command
 			.showHelpAfterError(false)
-			.configureOutput({ outputError: () => {} })
+			.configureOutput({ outputError: () => {}, writeErr: () => {} })
 			.exitOverride((err) => {
-				throw NOT_USAGE_ERRORS.has(err.code)
-					? err
-					: new UsageError(name, err.message);
+				throw err.exitCode === 0 ? err : usageError(err, command, name);
 			});
 	}
+}
+
+/**
+ * The usage error commander exited with. Its help shown as an error has no
+ * message: the command line named no command, or `help` named one it
+ * doesn't know.
+ */
+function usageError(
+	err: CommanderError,
+	command: Command,
+	name: CommandName | undefined,
+): UsageError {
+	if (err.code !== "commander.help") {
+		return new UsageError(name, err.message);
+	}
+	const [first, asked] = command.args;
+	return new UsageError(
+		name,
+		first === "help" && asked !== undefined
+			? `unknown command '${asked}'`
+			: "missing command",
+	);
 }

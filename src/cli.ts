@@ -27,8 +27,4 @@ program.showHelpAfterError(true);
 // for scripts that capture stdout.
 program.addHelpText("beforeAll", renderBanner(BANNER_VERSION));
 
-program.action(() => {
-	program.outputHelp();
-});
-
 await parseCommandLine(program);

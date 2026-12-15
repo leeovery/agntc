@@ -1,5 +1,6 @@
 import * as childProcess from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setGitEnvironment } from "../src/git-environment.js";
 import {
 	execGit,
 	fetchDefaultBranch,
@@ -9,8 +10,6 @@ import {
 	type GitError,
 	isFinalGitError,
 	lsRemote,
-	promptlessGitEnvironment,
-	setGitEnvironment,
 	withGitRetry,
 } from "../src/git-utils.js";
 import {
@@ -210,17 +209,6 @@ describe("the git environment", () => {
 		return opts.env;
 	}
 
-	/** Answers `git config --get core.sshCommand` with `configured`, unset when null. */
-	function mockConfig(configured: string | null): void {
-		mockExecFile((_cmd, args, _opts, cb) => {
-			if (args[0] === "config" && configured === null) {
-				cb(Object.assign(new Error(""), { stderr: "" }), "", "");
-				return;
-			}
-			cb(null, args[0] === "config" ? `${configured}\n` : "", "");
-		});
-	}
-
 	it("adds nothing to a git call while unset, as at a terminal", async () => {
 		mockExecFileSuccess();
 
@@ -246,70 +234,6 @@ describe("the git environment", () => {
 		await execGit(["status"]);
 
 		expect(lastEnv()).toBeUndefined();
-	});
-
-	describe("that never prompts", () => {
-		it("puts the user's GIT_SSH_COMMAND in batch mode, reading no config", async () => {
-			mockConfig("ssh -i config-key");
-
-			const env = await promptlessGitEnvironment({
-				GIT_SSH_COMMAND: "ssh -i ~/.ssh/work",
-				GIT_SSH: "/usr/bin/plink",
-			});
-
-			expect(env).toEqual({
-				GIT_TERMINAL_PROMPT: "0",
-				GIT_SSH_COMMAND: "ssh -i ~/.ssh/work -o BatchMode=yes",
-			});
-			expect(execFileCalls()).toHaveLength(0);
-		});
-
-		it("puts core.sshCommand in batch mode where no GIT_SSH_COMMAND is set", async () => {
-			mockConfig("ssh -i config-key");
-
-			const env = await promptlessGitEnvironment({});
-
-			expect(env).toEqual({
-				GIT_TERMINAL_PROMPT: "0",
-				GIT_SSH_COMMAND: "ssh -i config-key -o BatchMode=yes",
-			});
-			expect(execFileCalls()[0]![1]).toEqual([
-				"config",
-				"--get",
-				"core.sshCommand",
-			]);
-		});
-
-		it("puts plain ssh in batch mode where neither is set", async () => {
-			mockConfig(null);
-
-			const env = await promptlessGitEnvironment({});
-
-			expect(env).toEqual({
-				GIT_TERMINAL_PROMPT: "0",
-				GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
-			});
-		});
-
-		it("leaves ssh alone where GIT_SSH names a program of its own", async () => {
-			mockConfig("ssh -i config-key");
-
-			const env = await promptlessGitEnvironment({ GIT_SSH: "/usr/bin/plink" });
-
-			expect(env).toEqual({ GIT_TERMINAL_PROMPT: "0" });
-		});
-
-		it("reaches each git call once set", async () => {
-			mockConfig(null);
-			setGitEnvironment(await promptlessGitEnvironment({}));
-
-			await execGit(["clone", "url"]);
-
-			expect(lastEnv()).toMatchObject({
-				GIT_TERMINAL_PROMPT: "0",
-				GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
-			});
-		});
 	});
 });
 
