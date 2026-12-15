@@ -73,6 +73,7 @@ import { resolveCollisions } from "../../src/collision-resolve.js";
 import { addCommand, runAdd } from "../../src/commands/add.js";
 import { checkItemLinks, copyItem } from "../../src/copy-item.js";
 import { listAgentFiles } from "../../src/copy-pack.js";
+import type { AddItemJson } from "../../src/documents.js";
 import { ExitSignal } from "../../src/exit-signal.js";
 import { cleanupTempDir, cloneSource } from "../../src/git-clone.js";
 import { fetchDefaultBranch, fetchRemoteTags } from "../../src/git-utils.js";
@@ -98,7 +99,7 @@ import type {
 } from "../../src/terminal/types.js";
 import type { AddTally, Asked, Tally } from "../../src/ui.js";
 import { resolveUnmanagedConflicts } from "../../src/unmanaged-resolve.js";
-import { runMachine } from "../helpers/machine.js";
+import { type MachineRun, runMachine } from "../helpers/machine.js";
 import { type TestUi, testUi } from "../helpers/test-ui.js";
 
 const actualNuke = await vi.importActual<
@@ -702,6 +703,22 @@ describe("add command", () => {
 			expect(entry).not.toHaveProperty("constraint");
 		});
 
+		it.each([
+			["0.2.8", ["v0.2.8"], "v0.2.8"],
+			["v0.2.8", ["0.2.8"], "0.2.8"],
+			["0.2.8", ["0.2.8", "v0.2.8"], "0.2.8"],
+			["0.2.9", ["v0.2.8"], "0.2.9"],
+		])("names @%s as the form of it the tags %j hold: %s", async (given, tags, ref) => {
+			mockFetchRemoteTags.mockResolvedValue(tags);
+
+			await runAdd(`owner/repo@${given}`, {}, ui);
+
+			expect(mockCloneSource).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ ref }),
+			);
+			expect((await manifest())["owner/repo"]!.ref).toBe(ref);
+		});
+
 		it("clones a ref as given when the tags can't be listed", async () => {
 			mockFetchRemoteTags.mockRejectedValue(new Error("ls-remote failed"));
 
@@ -1265,6 +1282,69 @@ describe("add command", () => {
 			});
 		});
 
+		it("reports every failed pick's ref, commit and constraint, null where it has none", async () => {
+			mockCloneSource.mockImplementation(async ({ ref }) => {
+				if (ref === "v0.2.9") {
+					throw new Error("git clone failed: Remote branch v0.2.9 not found");
+				}
+				const tempDir = await mkdtemp(join(testDir, "clone-"));
+				await cp(upstreamDir, tempDir, { recursive: true });
+				if (ref === "laravel/v0.2.9") {
+					await rm(join(tempDir, "laravel"), { recursive: true });
+				}
+				return { tempDir, commit: commitOf(ref) };
+			});
+
+			const unmet = await runMachine(addCommand, ["owner/repo@^0.3", "--all"]);
+			const failed = await runMachine(addCommand, [
+				"owner/repo@v0.2.9",
+				"--all",
+			]);
+
+			const itemsOf = (run: MachineRun) => run.document.items as AddItemJson[];
+			const versionOf = ({ key, ref, commit, constraint }: AddItemJson) => ({
+				key,
+				ref,
+				commit,
+				constraint,
+			});
+			expect(
+				itemsOf(unmet)
+					.map(versionOf)
+					.find(({ key }) => key === "owner/repo/nuxt"),
+			).toEqual({
+				key: "owner/repo/nuxt",
+				ref: null,
+				commit: null,
+				constraint: "^0.3",
+			});
+			expect(itemsOf(failed).map(versionOf)).toEqual([
+				{
+					key: "owner/repo/go",
+					ref: "v0.2.9",
+					commit: null,
+					constraint: null,
+				},
+				{
+					key: "owner/repo/laravel",
+					ref: "laravel/v0.2.9",
+					commit: commitOf("laravel/v0.2.9"),
+					constraint: null,
+				},
+				{
+					key: "owner/repo/nuxt",
+					ref: "v0.2.9",
+					commit: null,
+					constraint: null,
+				},
+			]);
+			expect(itemsOf(failed).map(({ status }) => status)).toEqual([
+				"failed",
+				"failed",
+				"failed",
+			]);
+		});
+
 		it("reports a pick its version failed with the version it resolved to", async () => {
 			atRef["go/v0.3.0"] = (dir) => rm(join(dir, "go"), { recursive: true });
 
@@ -1363,6 +1443,23 @@ describe("add command", () => {
 				expect(clonedRefs()).toEqual([ref]);
 				for (const key of ["go", "laravel", "nuxt"]) {
 					expect((await recorded(`owner/repo/${key}`))!.ref).toBe(ref);
+				}
+			});
+
+			it("reads a plain version given without its v as the v tag the repo holds, menu and folder tags alike", async () => {
+				mockFetchRemoteTags.mockResolvedValue([
+					...FOLDER_TAGS,
+					"laravel/v0.2.8",
+				]);
+
+				await runAdd("owner/repo@0.2.8", { all: true }, ui);
+
+				expect(clonedRefs()).toEqual(["v0.2.8", "laravel/v0.2.8"]);
+				expect((await recorded("owner/repo/laravel"))!.ref).toBe(
+					"laravel/v0.2.8",
+				);
+				for (const key of ["go", "nuxt"]) {
+					expect((await recorded(`owner/repo/${key}`))!.ref).toBe("v0.2.8");
 				}
 			});
 

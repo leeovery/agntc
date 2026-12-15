@@ -251,22 +251,36 @@ export async function resolveTagConstraint(
 		return { parsed, constraint: undefined };
 	}
 	const tags = await listTags(parsed);
-	const path = parsed.startPath ?? "";
-	if (releasedBelow(tags, path) && resolvesPerPick(parsed.ref)) {
+	const given = { ...parsed, ref: heldForm(parsed.ref, tags) };
+	const path = given.startPath ?? "";
+	if (releasedBelow(tags, path) && resolvesPerPick(given.ref)) {
 		return {
-			parsed: { ...parsed, ref: menuRef(parsed.ref, tags) },
+			parsed: { ...given, ref: menuRef(given.ref, tags) },
 			constraint: undefined,
-			releases: { given: parsed, tags },
+			releases: { given, tags },
 		};
 	}
-	const resolved = resolveOver(parsed, tags, path);
+	const resolved = resolveOver(given, tags, path);
 	if ("unmet" in resolved) {
-		throw new Error(noTagsSatisfy(resolved.unmet, parsed.manifestKey));
+		throw new Error(noTagsSatisfy(resolved.unmet, given.manifestKey));
 	}
 	return {
-		parsed: { ...parsed, ref: resolved.ref },
+		parsed: { ...given, ref: resolved.ref },
 		constraint: resolved.constraint,
 	};
+}
+
+/**
+ * A plain version ref as the listing holds it: given without its `v` where
+ * only the `v` form is a tag (`0.2.8` for `v0.2.8`), or with it where only
+ * the bare form is. Any other ref, a folder's tag included, as given.
+ */
+function heldForm(ref: string | null, tags: readonly string[]): string | null {
+	if (ref === null || tags.includes(ref) || readTag(ref)?.folder !== null) {
+		return ref;
+	}
+	const other = ref.startsWith("v") ? ref.slice(1) : `v${ref}`;
+	return tags.includes(other) ? other : ref;
 }
 
 /** A listing that fails mustn't break a ref add: the ref is taken as given. */
@@ -816,9 +830,7 @@ async function placePicks(
 	for (const { keyed, version } of resolved) {
 		const placed = await placePick(keyed, version, clones, src, ctx);
 		placements.push(placed.placement);
-		if (placed.version !== undefined) {
-			versions.set(keyed.key, placed.version);
-		}
+		versions.set(keyed.key, placed.version);
 	}
 	const clashes = clashLines(
 		placements.flatMap((placement) =>
@@ -869,10 +881,11 @@ async function placePick(
 	clones: ReadonlyMap<string, FetchedSource | string>,
 	src: FetchedSource,
 	ctx: PlaceContext,
-): Promise<{ placement: Placement; version?: SourceVersion }> {
+): Promise<{ placement: Placement; version: SourceVersion }> {
 	if ("unmet" in resolved) {
 		return {
 			placement: failedPick(keyed, noTagsSatisfy(resolved.unmet, keyed.key)),
+			version: { ref: null, commit: null, constraint: resolved.unmet },
 		};
 	}
 	const ref = cloneRef(resolved, src);
