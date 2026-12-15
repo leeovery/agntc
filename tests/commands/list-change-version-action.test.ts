@@ -275,6 +275,74 @@ describe("executeChangeVersionAction", () => {
 			});
 		});
 
+		it("offers the versions of the entry's folder's own tags alone, newest first by version", async () => {
+			mockFetchTagRefs.mockResolvedValue(
+				tagsAt(
+					"v0.2.8",
+					"go/v0.3.0",
+					"laravel/v0.10.0",
+					"laravel/v0.2.9",
+					"release-1",
+				),
+			);
+			picks(null);
+
+			await change(
+				"owner/repo/eloquent",
+				makeEntry({
+					ref: "laravel/v0.2.9",
+					sourceSubpath: "laravel/skills/eloquent",
+				}),
+			);
+
+			const [, prompt] = ui.blocks.find(
+				({ select }) => select.mock.calls.length > 0,
+			)!.select.mock.calls[0]!;
+			expect(prompt.options).toEqual([
+				{
+					value: { tag: "laravel/v0.10.0", sha: "laravel/v0.10.0-sha" },
+					label: "laravel/v0.10.0",
+				},
+				{
+					value: { tag: "laravel/v0.2.9", sha: "laravel/v0.2.9-sha" },
+					label: "laravel/v0.2.9",
+					hint: "current",
+				},
+			]);
+		});
+
+		it("offers the plain tags by version where the entry's folder has none of its own", async () => {
+			mockFetchTagRefs.mockResolvedValue(
+				tagsAt("v0.10.0", "v0.2.0", "laravel/v0.2.9", "release-1"),
+			);
+			picks(null);
+
+			await change("owner/repo/nuxt", makeEntry({ ref: "v0.2.0" }));
+
+			const [, prompt] = ui.blocks.find(
+				({ select }) => select.mock.calls.length > 0,
+			)!.select.mock.calls[0]!;
+			expect(
+				prompt.options.map((option) => ("label" in option ? option.label : "")),
+			).toEqual(["v0.10.0", "v0.2.0", "release-1"]);
+		});
+
+		it("offers a plain-tag repo's tags with no version inside after its versions, last listed first", async () => {
+			mockFetchTagRefs.mockResolvedValue(
+				tagsAt("latest", "release-1.0", "v1.0", "v1.0.0", "v1.1", "v2.0.0"),
+			);
+			picks(null);
+
+			await change("owner/repo", makeEntry({ ref: "v1.0.0" }));
+
+			const [, prompt] = ui.blocks.find(
+				({ select }) => select.mock.calls.length > 0,
+			)!.select.mock.calls[0]!;
+			expect(
+				prompt.options.map((option) => ("label" in option ? option.label : "")),
+			).toEqual(["v2.0.0", "v1.0.0", "v1.1", "v1.0", "release-1.0", "latest"]);
+		});
+
 		it("changes nothing and draws nothing when cancelled", async () => {
 			picks(null);
 

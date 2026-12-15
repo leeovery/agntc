@@ -258,6 +258,28 @@ describe("checkForUpdate", () => {
 			expect(result).toEqual({ status: "newer-tags", tags: ["v4.10.0"] });
 		});
 
+		it("tells a pin of its folder's newer tags, oldest first by version, not by their place in the list", async () => {
+			mockLsRemote({
+				probe: buildRefProbeOutput({
+					tag: { ref: "v0.2.8", sha: INSTALLED_SHA },
+				}),
+				tags: buildTagsOutput([
+					{ sha: OTHER_SHA, tag: "laravel/v0.10.0" },
+					{ sha: OTHER_SHA, tag: "laravel/v0.2.9" },
+					{ sha: INSTALLED_SHA, tag: "v0.2.8" },
+					{ sha: OTHER_SHA, tag: "v0.2.9" },
+				]),
+			});
+			const entry = makeEntry({ ref: "v0.2.8", commit: INSTALLED_SHA });
+
+			const result = await checkForUpdate("owner/repo/laravel", entry);
+
+			expect(result).toEqual({
+				status: "newer-tags",
+				tags: ["laravel/v0.2.9", "laravel/v0.10.0"],
+			});
+		});
+
 		it("classifies a real semver tag (v4.9.0) and returns up-to-date at the latest tag", async () => {
 			mockLsRemote({
 				probe: buildRefProbeOutput({
@@ -287,6 +309,24 @@ describe("checkForUpdate", () => {
 			const result = await checkForUpdate("owner/repo", entry);
 
 			expect(result).toEqual({ status: "newer-tags", tags: ["release-2.0"] });
+		});
+
+		it("tells a pin with no version inside of the tags after it, but no folder's", async () => {
+			mockLsRemote({
+				probe: buildRefProbeOutput({
+					tag: { ref: "v4", sha: INSTALLED_SHA },
+				}),
+				tags: buildTagsOutput([
+					{ sha: INSTALLED_SHA, tag: "v4" },
+					{ sha: OTHER_SHA, tag: "laravel/v0.2.9" },
+					{ sha: OTHER_SHA, tag: "v5" },
+				]),
+			});
+			const entry = makeEntry({ ref: "v4", commit: INSTALLED_SHA });
+
+			const result = await checkForUpdate("owner/repo", entry);
+
+			expect(result).toEqual({ status: "newer-tags", tags: ["v5"] });
 		});
 
 		it("issues the probe first, then a single ls-remote --tags call, for a tag ref", async () => {

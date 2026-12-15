@@ -6,7 +6,7 @@ import { agntcCommand, type ScopeName } from "./scope.js";
 import {
 	addSourceFor,
 	deriveCloneUrlFromKey,
-	keySubpath,
+	entryItemPath,
 	localSourceRoot,
 	locateSource,
 	memberName,
@@ -150,16 +150,12 @@ export function reAddCommand(
 export function installedFrom(key: string, entry: ManifestEntry): string {
 	return entry.commit === null
 		? localItemDir(key, entry)
-		: remoteItemPath(key, entry);
+		: entryItemPath(key, entry);
 }
 
 function localItemDir(key: string, entry: ManifestEntry): string {
 	const root = localRootOf(key, entry);
 	return join(root, localItemPath(key, entry, root));
-}
-
-function remoteItemPath(key: string, entry: ManifestEntry): string {
-	return entry.sourceSubpath || keySubpath(key);
 }
 
 /**
@@ -212,7 +208,7 @@ function remoteSource(
 ): string {
 	return locateSource(
 		addSourceFor(key, entry.cloneUrl),
-		remoteItemPath(key, entry),
+		entryItemPath(key, entry),
 		version,
 	);
 }

@@ -26,6 +26,7 @@ vi.mock("../../src/git-utils.js", async (importOriginal) => ({
 vi.mock("../../src/update-check.js", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../src/update-check.js")>()),
 	resolveGroupTarget: vi.fn(),
+	listTagsOnce: vi.fn(async () => new Map()),
 }));
 
 import { runAdd } from "../../src/commands/add.js";

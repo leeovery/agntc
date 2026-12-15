@@ -89,6 +89,7 @@ import {
 	sentence,
 } from "../message.js";
 import { nukeManifestFiles } from "../nuke-files.js";
+import { releasableOf } from "../release-tags.js";
 import {
 	agntcCommand,
 	homeShortened,
@@ -204,39 +205,55 @@ interface Picked {
 	offered?: number;
 }
 
+/** Versions resolve over the tags of the added path's releasable, its folder tags else the plain tags. */
 export async function resolveTagConstraint(
 	parsed: ParsedSource,
 ): Promise<TagResolutionResult> {
-	if (parsed.type === "local-path") {
+	if (parsed.type === "local-path" || parsed.type === "tree-url") {
 		return { parsed, constraint: undefined };
 	}
+	const url = resolveCloneUrl(parsed);
+	const path = parsed.startPath ?? "";
 
-	let updatedParsed = parsed;
-	let derivedConstraint: string | undefined;
-	const url = resolveCloneUrl(updatedParsed);
-
-	if (updatedParsed.ref === null && updatedParsed.constraint === null) {
-		// Bare add: resolve latest semver tag and auto-apply constraint
-		const tags = await fetchRemoteTags(url);
-		const latest = resolveLatestVersion(tags);
-		if (latest !== null) {
-			derivedConstraint = `^${latest.version}`;
-			updatedParsed = { ...updatedParsed, ref: latest.tag };
-		}
-	} else if (updatedParsed.constraint != null) {
-		// Explicit constraint: resolve best matching tag within bounds
-		const tags = await fetchRemoteTags(url);
-		const resolved = resolveVersion(updatedParsed.constraint, tags);
-		if (resolved === null) {
-			throw new Error(
-				`No tags satisfy constraint ${updatedParsed.constraint} for ${updatedParsed.manifestKey}`,
-			);
-		}
-		updatedParsed = { ...updatedParsed, ref: resolved.tag };
+	if (parsed.ref !== null) {
+		const ref = await releaseRef(url, parsed.ref, path);
+		return { parsed: { ...parsed, ref }, constraint: undefined };
 	}
 
-	const constraint = updatedParsed.constraint ?? derivedConstraint;
-	return { parsed: updatedParsed, constraint: constraint ?? undefined };
+	const tags = await fetchRemoteTags(url);
+	if (parsed.constraint !== null) {
+		const resolved = resolveVersion(parsed.constraint, tags, path);
+		if (resolved === null) {
+			throw new Error(
+				`No tags satisfy constraint ${parsed.constraint} for ${parsed.manifestKey}`,
+			);
+		}
+		return {
+			parsed: { ...parsed, ref: resolved.tag },
+			constraint: parsed.constraint,
+		};
+	}
+
+	const latest = resolveLatestVersion(tags, path);
+	if (latest === null) {
+		return { parsed, constraint: undefined };
+	}
+	return {
+		parsed: { ...parsed, ref: latest.tag },
+		constraint: `^${latest.version}`,
+	};
+}
+
+/** A listing that fails mustn't break a ref add: the ref is taken as given. */
+async function releaseRef(
+	url: string,
+	ref: string,
+	path: string,
+): Promise<string> {
+	const tags = await fetchRemoteTags(url).catch((): string[] => []);
+	const releasable = releasableOf(tags, path);
+	const folderTag = `${releasable}/${ref}`;
+	return releasable !== null && tags.includes(folderTag) ? folderTag : ref;
 }
 
 export async function runAdd(

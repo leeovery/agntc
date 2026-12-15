@@ -606,6 +606,7 @@ describe("add command", () => {
 		});
 
 		it("walks a tree URL from its path at its ref, with no tag lookup", async () => {
+			mockFetchRemoteTags.mockResolvedValue(["tools/v1.0.0"]);
 			await upstream({
 				"tools/lint/SKILL.md": "",
 				"other/SKILL.md": "",
@@ -689,13 +690,199 @@ describe("add command", () => {
 			expect(mockCloneSource).not.toHaveBeenCalled();
 		});
 
-		it("installs an exact ref as given, with no constraint", async () => {
+		it("installs an exact ref as given, with no constraint, having listed the tags once", async () => {
 			await runAdd("owner/repo@v1.0.0", {}, ui);
 
-			expect(mockFetchRemoteTags).not.toHaveBeenCalled();
+			expect(mockFetchRemoteTags).toHaveBeenCalledExactlyOnceWith(
+				"https://github.com/owner/repo.git",
+			);
 			const entry = (await manifest())["owner/repo"]!;
 			expect(entry.ref).toBe("v1.0.0");
 			expect(entry).not.toHaveProperty("constraint");
+		});
+
+		it("clones a ref as given when the tags can't be listed", async () => {
+			mockFetchRemoteTags.mockRejectedValue(new Error("ls-remote failed"));
+
+			await runAdd("owner/repo@v1.0.0", {}, ui);
+
+			expect(mockCloneSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ref: "v1.0.0" }),
+			);
+			expect((await manifest())["owner/repo"]!.ref).toBe("v1.0.0");
+		});
+
+		it.each([
+			"owner/repo",
+			"owner/repo@^1.0",
+		])("fails %s when the tags can't be listed", async (source) => {
+			mockFetchRemoteTags.mockRejectedValue(new Error("ls-remote failed"));
+
+			const code = await exitCode(runAdd(source, {}, ui));
+
+			expect(code).toBe(1);
+			expect(drawn()).toEqual(screen({ failed: ["ls-remote failed"] }));
+			expect(mockCloneSource).not.toHaveBeenCalled();
+		});
+
+		describe("over a folder's release tags", () => {
+			beforeEach(async () => {
+				await upstream({
+					"laravel/agntc.json": PACK,
+					"laravel/skills/eloquent/SKILL.md": "",
+					"nuxt/agntc.json": PACK,
+					"nuxt/skills/nitro/SKILL.md": "",
+				});
+				mockFetchRemoteTags.mockResolvedValue([
+					"v0.2.4",
+					"v0.2.5",
+					"v0.2.6",
+					"v0.2.7",
+					"v0.2.8",
+					"laravel/v0.2.9",
+					"laravel/v0.3.0-beta.1",
+					"go/v0.3.0",
+				]);
+			});
+
+			async function recorded(key: string): Promise<ManifestEntry> {
+				return (await manifest())[key]!;
+			}
+
+			it("resolves a bare add to the folder's newest stable tag, with its caret", async () => {
+				await runAdd("owner/repo/laravel", {}, ui);
+
+				expect(mockCloneSource).toHaveBeenCalledWith(
+					expect.objectContaining({ ref: "laravel/v0.2.9" }),
+				);
+				expect(await recorded("owner/repo/laravel")).toMatchObject({
+					ref: "laravel/v0.2.9",
+					constraint: "^0.2.9",
+				});
+				expect(ui.rows()[0]).toMatchObject({
+					subject: "owner/repo",
+					meta: "laravel/v0.2.9 ^0.2.9",
+				});
+			});
+
+			it("resolves a path inside the folder over the folder's tags", async () => {
+				await runAdd("owner/repo/laravel/skills/eloquent", {}, ui);
+
+				expect(await recorded("owner/repo/eloquent")).toMatchObject({
+					ref: "laravel/v0.2.9",
+					constraint: "^0.2.9",
+				});
+			});
+
+			it("resolves a folder with no tags of its own over the plain tags", async () => {
+				await runAdd("owner/repo/nuxt", {}, ui);
+
+				expect(await recorded("owner/repo/nuxt")).toMatchObject({
+					ref: "v0.2.8",
+					constraint: "^0.2.8",
+				});
+			});
+
+			it("resolves a constraint among the folder's tags", async () => {
+				await runAdd("owner/repo/laravel@^0.2", {}, ui);
+
+				expect(await recorded("owner/repo/laravel")).toMatchObject({
+					ref: "laravel/v0.2.9",
+					constraint: "^0.2",
+				});
+			});
+
+			it("refuses a constraint none of the folder's tags satisfies", async () => {
+				const code = await exitCode(runAdd("owner/repo/laravel@^0.3", {}, ui));
+
+				expect(code).toBe(1);
+				expect(drawn()).toEqual(
+					screen({
+						failed: ["No tags satisfy constraint ^0.3 for owner/repo"],
+					}),
+				);
+				expect(mockCloneSource).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				["owner/repo/laravel@v0.2.9", "owner/repo/laravel", "laravel/v0.2.9"],
+				[
+					"owner/repo/laravel@laravel/v0.2.9",
+					"owner/repo/laravel",
+					"laravel/v0.2.9",
+				],
+				["owner/repo/nuxt@v0.2.8", "owner/repo/nuxt", "v0.2.8"],
+				["owner/repo/laravel@main", "owner/repo/laravel", "main"],
+				["owner/repo/laravel@v0.2.8", "owner/repo/laravel", "v0.2.8"],
+			])("installs %s at %s's ref %s, with no constraint", async (source, key, ref) => {
+				await runAdd(source, {}, ui);
+
+				expect(mockFetchRemoteTags).toHaveBeenCalledOnce();
+				expect(mockCloneSource).toHaveBeenCalledWith(
+					expect.objectContaining({ ref }),
+				);
+				const entry = await recorded(key);
+				expect(entry.ref).toBe(ref);
+				expect(entry).not.toHaveProperty("constraint");
+			});
+
+			it("installs the root's ref as given, as no folder holds the root", async () => {
+				await upstream({ "SKILL.md": "" });
+
+				await runAdd("owner/repo@v0.2.9", {}, ui);
+
+				expect((await manifest())["owner/repo"]!.ref).toBe("v0.2.9");
+			});
+
+			it("clones a folder's ref as given when the tags can't be listed", async () => {
+				mockFetchRemoteTags.mockRejectedValue(new Error("ls-remote failed"));
+
+				await runAdd("owner/repo/laravel@v0.2.9", {}, ui);
+
+				expect((await recorded("owner/repo/laravel")).ref).toBe("v0.2.9");
+			});
+
+			it("reads an HTTPS source's folder tags the same way", async () => {
+				await runAdd("https://gitlab.com/owner/repo/laravel@v0.2.9", {}, ui);
+
+				expect(mockFetchRemoteTags).toHaveBeenCalledWith(
+					"https://gitlab.com/owner/repo.git",
+				);
+				expect((await recorded("owner/repo/laravel")).ref).toBe(
+					"laravel/v0.2.9",
+				);
+			});
+
+			it("reads an SSH source's folder tags for a ref", async () => {
+				await runAdd("git@github.com:owner/repo/laravel@v0.2.9", {}, ui);
+
+				expect(mockFetchRemoteTags).toHaveBeenCalledWith(
+					"git@github.com:owner/repo.git",
+				);
+				const entry = await recorded("owner/repo/laravel");
+				expect(entry.ref).toBe("laravel/v0.2.9");
+				expect(entry).not.toHaveProperty("constraint");
+			});
+
+			it("resolves a bare SSH add over the folder's tags", async () => {
+				await runAdd("git@github.com:owner/repo/laravel", {}, ui);
+
+				expect(await recorded("owner/repo/laravel")).toMatchObject({
+					ref: "laravel/v0.2.9",
+					constraint: "^0.2.9",
+				});
+			});
+
+			it("puts the folder's tag in the document", async () => {
+				const run = await runMachine(addCommand, ["owner/repo/laravel"]);
+
+				expect(run.document).toMatchObject({
+					ok: true,
+					source: "owner/repo",
+					ref: "laravel/v0.2.9",
+					constraint: "^0.2.9",
+				});
+			});
 		});
 	});
 

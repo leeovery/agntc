@@ -17,27 +17,35 @@ import type { Manifest, ManifestEntry } from "./manifest.js";
 import { removeEntry } from "./manifest.js";
 import type { Message, SubjectMessage } from "./message.js";
 import { type SourceWalk, sourceWalk } from "./nuke-reinstall-pipeline.js";
+import { releasableOf } from "./release-tags.js";
 import type { Scope, ScopeName } from "./scope.js";
 import {
 	deriveCloneUrlFromKey,
+	entryItemPath,
 	resolveGuardedSourceDir,
 } from "./source-parser.js";
 import { renderUpdateOutcomeSummary } from "./summary.js";
-import type { GroupTarget } from "./update-check.js";
+import {
+	type GroupTarget,
+	listsTag,
+	type RepoListings,
+	type TagListing,
+} from "./update-check.js";
 
 /**
  * A set of non-local manifest entries whose pre-resolution version intent points
  * at the identical tree, so the update engine can clone and resolve them once.
  *
- * Keyed by `(cloneUrl, versionIntent)` where `versionIntent = constraint ?? ref`
- * — a constrained entry keys on its (stable) `constraint` and EXCLUDES the
- * mutating `ref`, so a singly-updated member stays grouped with its behind
- * siblings; an unconstrained entry keys on its `ref` (branch name, pinned tag,
- * or `null` for HEAD-tracked). All fields are computed from the manifest alone
- * with no network call.
+ * Keyed by `(cloneUrl, releasable, versionIntent)` where `versionIntent =
+ * constraint ?? ref` — a constrained entry keys on its (stable) `constraint`
+ * and EXCLUDES the mutating `ref`, so a singly-updated member stays grouped
+ * with its behind siblings; an unconstrained entry keys on its `ref` (branch
+ * name, pinned tag, or `null` for HEAD-tracked). `releasable` is the folder
+ * whose tags the members read, null where they read the plain tags or no tags.
  */
 export interface EntryGroup {
 	cloneUrl: string;
+	releasable: string | null;
 	versionIntent: string | null;
 	constrained: boolean;
 	members: GroupMember[];
@@ -59,11 +67,16 @@ function intentKey(entry: ManifestEntry): string {
 
 /**
  * Partitions every NON-LOCAL manifest entry into ordered groups keyed by
- * `(resolvedCloneUrl, versionIntent)`, preserving manifest (processing) order:
- * a group takes the position of its first-seen member. Local entries
- * (`commit === null`) are excluded entirely — they never clone. No network call.
+ * `(resolvedCloneUrl, releasable, versionIntent)`, preserving manifest
+ * (processing) order: a group takes the position of its first-seen member.
+ * Local entries (`commit === null`) are excluded entirely — they never clone.
+ * No network call: an entry's releasable is read from its repo's run
+ * `listings`, and only where its intent resolves through tags.
  */
-export function groupEntriesForUpdate(manifest: Manifest): EntryGroup[] {
+export function groupEntriesForUpdate(
+	manifest: Manifest,
+	listings: RepoListings = new Map(),
+): EntryGroup[] {
 	const groups = new Map<string, EntryGroup>();
 
 	for (const [key, entry] of Object.entries(manifest)) {
@@ -72,12 +85,14 @@ export function groupEntriesForUpdate(manifest: Manifest): EntryGroup[] {
 		}
 
 		const cloneUrl = deriveCloneUrlFromKey(key, entry.cloneUrl);
-		const fullKey = `${cloneUrl} ${intentKey(entry)}`;
+		const releasable = releasableFor(key, entry, listings.get(cloneUrl));
+		const fullKey = `${cloneUrl} ${releasable ?? ""} ${intentKey(entry)}`;
 
 		let group = groups.get(fullKey);
 		if (group === undefined) {
 			group = {
 				cloneUrl,
+				releasable,
 				versionIntent: entry.constraint ?? entry.ref,
 				constrained: entry.constraint !== undefined,
 				members: [],
@@ -88,6 +103,23 @@ export function groupEntriesForUpdate(manifest: Manifest): EntryGroup[] {
 	}
 
 	return [...groups.values()];
+}
+
+/**
+ * The releasable an entry reads its versions from, where its intent resolves
+ * through its repo's listed tags: a constraint, or a ref the listing holds.
+ * HEAD, a branch, and any entry whose repo wasn't listed have none.
+ */
+function releasableFor(
+	key: string,
+	entry: ManifestEntry,
+	listing: TagListing | undefined,
+): string | null {
+	if (listing === undefined || !listing.ok) {
+		return null;
+	}
+	const tagged = entry.constraint !== undefined || listsTag(listing, entry.ref);
+	return tagged ? releasableOf(listing.tags, entryItemPath(key, entry)) : null;
 }
 
 /**

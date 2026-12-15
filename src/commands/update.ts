@@ -24,6 +24,7 @@ import {
 } from "../key-update.js";
 import type { Manifest, ManifestEntry } from "../manifest.js";
 import { readManifestOrExit } from "../manifest.js";
+import { tagVersion } from "../release-tags.js";
 import { resolveTargetKeys } from "../resolve-target-keys.js";
 import { projectScope, type Scope, type ScopeName } from "../scope.js";
 import {
@@ -38,6 +39,7 @@ import {
 	categorizeMember,
 	checkForUpdate,
 	hasOutOfConstraintVersion,
+	listTagsOnce,
 	resolveGroupTarget,
 } from "../update-check.js";
 import {
@@ -72,7 +74,6 @@ import {
 } from "../update-render.js";
 import {
 	intentMeta,
-	isAtOrAboveVersion,
 	moveTarget,
 	newestTag,
 	type VersionMove,
@@ -289,16 +290,6 @@ async function settleKey(
 				{ status: "constrained-no-match", key },
 			);
 		case "constrained-update-available":
-			if (isAtOrAboveVersion(entry.ref, check.tag)) {
-				return leftAlone({ status: "up-to-date" }, upToDateOutcome(key));
-			}
-			return reinstallKey(
-				member,
-				installed,
-				progress,
-				run,
-				updatePlan(entry, check),
-			);
 		case "update-available":
 		case "local":
 			return reinstallKey(
@@ -412,7 +403,8 @@ async function runGroupedUpdates(
 	const { scope, ui } = run;
 
 	const entries = Object.entries(selected);
-	const groups = groupEntriesForUpdate(selected);
+	const resolved = await checkGroups(selected, ui);
+	const groups = resolved.map(({ group }) => group);
 	const localEntries = entries.filter(([, entry]) => entry.commit === null);
 
 	const block = ui.block([
@@ -426,7 +418,6 @@ async function runGroupedUpdates(
 			localSubject({ key, entry }, localHead(key, run.home), manifest),
 		),
 	]);
-	const resolved = await checkGroups(groups, block);
 	const categorized = categorizeGroups(resolved);
 
 	// Actioned work streams as each unit lands, packs first; the groups left
@@ -479,19 +470,27 @@ async function runGroupedUpdates(
 	}
 }
 
-/** Each group's one resolution probe, all at once, under one progress line that clears. */
+/**
+ * The groups of the non-local entries of `selected`, each with its target,
+ * under one progress line that clears. Each repo's tags are listed once,
+ * before grouping, as an entry's releasable is read from them; every group's
+ * target then reads its repo's listing. The rows' block can only be laid out
+ * once the groups are known, so the line spins in a block of its own; the
+ * rows' block opens under the header as it would have.
+ */
 async function checkGroups(
-	groups: EntryGroup[],
-	block: Block,
+	selected: Manifest,
+	ui: Ui,
 ): Promise<ResolvedGroup[]> {
-	if (groups.length === 0) {
+	if (Object.values(selected).every((entry) => entry.commit === null)) {
 		return [];
 	}
-	const checking = block.task({ text: CHECKING });
+	const checking = ui.block([]).task({ text: CHECKING });
+	const listings = await listTagsOnce(selected);
 	const resolved = await Promise.all(
-		groups.map(async (group) => ({
+		groupEntriesForUpdate(selected, listings).map(async (group) => ({
 			group,
-			target: await resolveGroupTarget(group),
+			target: await resolveGroupTarget(group, listings.get(group.cloneUrl)),
 		})),
 	);
 	checking.clear();
@@ -569,10 +568,12 @@ function categorizeGroups(resolved: ResolvedGroup[]): CategorizedGroups {
  * is out of constraint (matching {@link hasOutOfConstraintVersion}: latestOverall
  * !== null iff out of constraint), and collapses to a SINGLE info keyed by its
  * {@link groupLabel} — so an N-member group yields one item, not N, while
- * two distinct-intent groups of one repo keep their own @intent items. The
- * item carries the group's re-add commands ({@link groupReAddCommands}), for
- * its members as the run's `outcomes` left them; a group the run left with no
- * member installed has no item.
+ * two distinct-intent groups of one repo keep their own @intent items. It
+ * speaks only for the members the run's `outcomes` left at the target's
+ * version, in whatever tag holds it, and carries their re-add commands
+ * ({@link groupReAddCommands}); a group with none there has no item. It names
+ * as current the tag those members are on: the target, unless they all sit
+ * on one other tag of its version.
  */
 function groupOutOfConstraintInfo(
 	{ group, target }: ResolvedGroup,
@@ -583,17 +584,22 @@ function groupOutOfConstraintInfo(
 	if (target.kind !== "constrained" || target.latestOverall === null) {
 		return null;
 	}
-	const members = group.members.flatMap(
-		(member) => memberAfter(member, outcomes) ?? [],
-	);
+	const atTarget = tagVersion(target.tag);
+	const members = group.members.flatMap((member) => {
+		const after = memberAfter(member, outcomes);
+		const version = after?.entry.ref ? tagVersion(after.entry.ref) : null;
+		return after !== null && version !== null && version === atTarget
+			? [after]
+			: [];
+	});
 	if (members.length === 0) {
 		return null;
 	}
+	const refs = new Set(members.map(({ entry }) => entry.ref!));
 	return {
 		subject: groupLabel(group, groups),
-		// POST-BUMP current for every member: the group's resolved
-		// best-within-constraint tag (the version this run lands the group on).
-		current: target.tag,
+		// POST-BUMP current: the version this run left the members on.
+		current: refs.size === 1 ? [...refs][0]! : target.tag,
 		latestOverall: target.latestOverall,
 		commands: groupReAddCommands(members, scope),
 	};
@@ -602,24 +608,18 @@ function groupOutOfConstraintInfo(
 /**
  * Routes a categorized member to either the group's updating subset (pushed onto
  * `updating`, reinstalled from the shared clone) or a non-actioned outcome
- * (returned). Honours the never-downgrade guard for constrained members: an
- * update-available member already at/above the resolved tag is demoted to
- * up-to-date and never clones (update.ts's `isAtOrAboveVersion`).
+ * (returned). A constrained member at or above the resolved tag was
+ * categorized up to date, so it never clones.
  */
 function splitMember(
 	member: GroupMember,
 	result: UpdateCheckResult,
 	updating: GroupMember[],
 ): PluginOutcome | null {
-	const { key, entry } = member;
+	const { key } = member;
 	switch (result.status) {
 		case "update-available":
-			updating.push(member);
-			return null;
 		case "constrained-update-available":
-			if (isAtOrAboveVersion(entry.ref, result.tag)) {
-				return upToDateOutcome(key);
-			}
 			updating.push(member);
 			return null;
 		case "up-to-date":

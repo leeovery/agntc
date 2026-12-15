@@ -1,8 +1,15 @@
-import { fetchRemoteTagRefs, lsRemote } from "./git-utils.js";
-import type { ManifestEntry } from "./manifest.js";
-import { deriveCloneUrlFromKey } from "./source-parser.js";
+import { gt } from "semver";
+import { fetchRemoteTagRefs, lsRemote, type TagRef } from "./git-utils.js";
+import type { Manifest, ManifestEntry } from "./manifest.js";
+import { deriveCloneUrlFromKey, entryItemPath } from "./source-parser.js";
 import type { EntryGroup } from "./update-groups.js";
-import { resolveLatestVersion, resolveVersion } from "./version-resolve.js";
+import {
+	isAtOrAboveVersion,
+	isVersionTag,
+	newerTags,
+	resolveLatestVersion,
+	resolveVersion,
+} from "./version-resolve.js";
 
 export type UpdateCheckResult =
 	| { status: "local" }
@@ -75,10 +82,64 @@ export function parseRefProbe(
 	return { headSha, tagSha };
 }
 
-function findNewerTags(allTags: string[], currentTag: string): string[] | null {
-	const currentIndex = allTags.indexOf(currentTag);
-	if (currentIndex === -1) return null;
-	return allTags.slice(currentIndex + 1);
+/** A repo's tags as listed once for a run, or why they couldn't be. */
+export type TagListing =
+	| { ok: true; tags: TagRef[] }
+	| { ok: false; reason: string };
+
+/** Each repo's one listing for a run, by clone URL. */
+export type RepoListings = ReadonlyMap<string, TagListing>;
+
+/**
+ * Lists, once each, the tags of every repo with an entry whose intent may
+ * resolve through them: a constraint, or a ref holding a version, which is a
+ * tag only where its listing holds it. Local entries and HEAD and branch
+ * entries name no tag, so a repo with only those isn't listed.
+ */
+export async function listTagsOnce(manifest: Manifest): Promise<RepoListings> {
+	const urls = new Set(
+		Object.entries(manifest)
+			.filter(([, entry]) => entry.commit !== null && readsTags(entry))
+			.map(([key, entry]) => deriveCloneUrlFromKey(key, entry.cloneUrl)),
+	);
+	return new Map(
+		await Promise.all(
+			[...urls].map(async (url): Promise<[string, TagListing]> => {
+				try {
+					return [url, { ok: true, tags: await fetchRemoteTagRefs(url) }];
+				} catch (err: unknown) {
+					return [url, { ok: false, reason: (err as Error).message }];
+				}
+			}),
+		),
+	);
+}
+
+function readsTags(entry: ManifestEntry): boolean {
+	return entry.constraint !== undefined || isVersionTag(entry.ref);
+}
+
+/** Whether a run's `listing` of the repo holds `ref` as a tag. */
+export function listsTag(
+	listing: TagListing | undefined,
+	ref: string | null,
+): boolean {
+	return listing?.ok === true && listing.tags.some(({ tag }) => tag === ref);
+}
+
+/** Where a resolution reads a repo's tags: its run's listing, else the remote. */
+type TagSource = () => Promise<TagRef[]>;
+
+function tagSource(url: string, listing: TagListing | undefined): TagSource {
+	if (listing === undefined) {
+		return () => fetchRemoteTagRefs(url);
+	}
+	return async () => {
+		if (!listing.ok) {
+			throw new Error(listing.reason);
+		}
+		return listing.tags;
+	};
 }
 
 // The single "is a resolved remote sha ahead of the installed commit?" rule,
@@ -124,22 +185,30 @@ export async function checkForUpdate(
 	}
 
 	const url = deriveCloneUrlFromKey(key, entry.cloneUrl);
-	const target = await resolveTarget(url, entry);
+	const target = await resolveTarget(url, entry, entryItemPath(key, entry));
 	return categorizeMember(entry, target);
 }
 
 /**
- * Resolves a group's shared target with a single network round-trip, using a
- * representative member — all members share intent (`constraint ?? ref`) and
- * clone URL, so any member resolves the same target. Performs NO per-member
+ * Resolves a group's shared target, using a representative member — all
+ * members share clone URL, releasable and intent (`constraint ?? ref`), so any
+ * member resolves the same target over the same tags. Its tags are read from
+ * the repo's `listing` for the run where there is one, never listed again;
+ * else from the remote, as a lone check reads them. Performs NO per-member
  * comparison; classifying each member against the returned target is
  * {@link categorizeMember}'s job.
  */
 export async function resolveGroupTarget(
 	group: EntryGroup,
+	listing?: TagListing,
 ): Promise<GroupTarget> {
-	const { entry } = group.members[0]!;
-	return resolveTarget(group.cloneUrl, entry);
+	const { key, entry } = group.members[0]!;
+	return resolveTarget(
+		group.cloneUrl,
+		entry,
+		entryItemPath(key, entry),
+		listing,
+	);
 }
 
 // Shared resolution path for both the singleton `checkForUpdate` and the group
@@ -147,19 +216,29 @@ export async function resolveGroupTarget(
 // HEAD-tracked `ref === null`, then a concrete tag/branch ref) exactly as the
 // old `checkForUpdate` did — but returns the raw resolved target instead of a
 // per-member verdict, so it never compares against a single member's commit.
+// Versions resolve over the tags of the item at `path` alone. A ref a run's
+// `listing` holds is a tag without the probe, as the probe's tiebreak would
+// find it.
 async function resolveTarget(
 	url: string,
 	entry: ManifestEntry,
+	path: string,
+	listing?: TagListing,
 ): Promise<GroupTarget> {
+	const tags = tagSource(url, listing);
 	if (entry.constraint !== undefined) {
-		return resolveConstrainedTarget(url, entry.constraint);
+		return resolveConstrainedTarget(entry.constraint, path, tags);
 	}
 
 	if (entry.ref === null) {
 		return resolveHeadTarget(url);
 	}
 
-	return resolveRefTarget(url, entry.ref);
+	if (listsTag(listing, entry.ref)) {
+		return resolveTagTarget(entry.ref, path, tags);
+	}
+
+	return resolveRefTarget(url, entry.ref, path, tags);
 }
 
 /**
@@ -176,7 +255,8 @@ export function categorizeMember(
 ): UpdateCheckResult {
 	switch (target.kind) {
 		case "constrained":
-			if (target.tag === entry.ref) {
+			// Never a downgrade: a member at or above the target's version stays.
+			if (isAtOrAboveVersion(entry.ref, target.tag)) {
 				return {
 					status: "constrained-up-to-date",
 					latestOverall: target.latestOverall,
@@ -212,6 +292,8 @@ export function categorizeMember(
 async function resolveRefTarget(
 	url: string,
 	ref: string,
+	path: string,
+	tags: TagSource,
 ): Promise<GroupTarget> {
 	let stdout: string;
 	try {
@@ -227,7 +309,7 @@ async function resolveRefTarget(
 	const { headSha, tagSha } = parseRefProbe(stdout, ref);
 
 	if (tagSha !== null) {
-		return resolveTagTarget(url, ref);
+		return resolveTagTarget(ref, path, tags);
 	}
 
 	if (headSha !== null) {
@@ -253,32 +335,31 @@ async function resolveHeadTarget(url: string): Promise<GroupTarget> {
 	}
 }
 
-// resolveRefTarget confirms `refs/tags/{ref}` exists before routing here, so the
-// tag is always present in the fetched list — the "tag not found" branch is
-// unreachable and omitted. The probe's single tag sha cannot yield the
-// newer-tags set, so this issues its own `--tags` for the full tag list and
-// returns it raw. `findNewerTags === null` (current tag absent from the list)
-// collapses to an empty list, which categorizeMember treats as up-to-date —
-// preserving the old checkTag behaviour.
+// A pin's newer tags: those of the item's tags with a greater version, by
+// version. A pin with no version inside has none.
 async function resolveTagTarget(
-	url: string,
 	tag: string,
+	path: string,
+	tags: TagSource,
 ): Promise<GroupTarget> {
 	try {
-		const allTagRefs = await fetchRemoteTagRefs(url);
-		const allTags = allTagRefs.map((r) => r.tag);
-		const newerTags = findNewerTags(allTags, tag);
-		return { kind: "tag", tag, newerTags: newerTags ?? [] };
+		const allTags = (await tags()).map((r) => r.tag);
+		return { kind: "tag", tag, newerTags: newerTags(allTags, tag, path) };
 	} catch (err: unknown) {
 		return { kind: "check-failed", reason: (err as Error).message };
 	}
 }
 
-function detectLatestOverall(tags: string[], bestTag: string): string | null {
-	const latest = resolveLatestVersion(tags);
-	if (latest === null) return null;
-	if (latest.tag === bestTag) return null;
-	return latest.tag;
+/** The item's newest stable tag, where its version is greater than the match's. */
+function detectLatestOverall(
+	tags: string[],
+	best: { version: string },
+	path: string,
+): string | null {
+	const latest = resolveLatestVersion(tags, path);
+	return latest !== null && gt(latest.version, best.version)
+		? latest.tag
+		: null;
 }
 
 // The old checkConstrained body minus the `best.tag === currentRef` comparison:
@@ -288,15 +369,16 @@ function detectLatestOverall(tags: string[], bestTag: string): string | null {
 // from the fetched tags, so tagCommitMap always has it; the undefined branch is
 // defensive.
 async function resolveConstrainedTarget(
-	url: string,
 	constraint: string,
+	path: string,
+	tagRefs: TagSource,
 ): Promise<GroupTarget> {
 	try {
-		const parsed = await fetchRemoteTagRefs(url);
+		const parsed = await tagRefs();
 		const tagCommitMap = new Map(parsed.map((r) => [r.tag, r.sha]));
 		const tags = parsed.map((r) => r.tag);
 
-		const best = resolveVersion(constraint, tags);
+		const best = resolveVersion(constraint, tags, path);
 		if (best === null) {
 			return { kind: "constrained-no-match" };
 		}
@@ -313,7 +395,7 @@ async function resolveConstrainedTarget(
 			kind: "constrained",
 			tag: best.tag,
 			commit,
-			latestOverall: detectLatestOverall(tags, best.tag),
+			latestOverall: detectLatestOverall(tags, best, path),
 		};
 	} catch (err: unknown) {
 		return { kind: "check-failed", reason: (err as Error).message };

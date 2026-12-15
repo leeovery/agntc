@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { validRange } from "semver";
 import { assertSubpathWithinClone, PathTraversalError } from "./copy-safety.js";
+import type { ManifestEntry } from "./manifest.js";
 
 interface RemoteSource {
 	owner: string;
@@ -436,6 +437,14 @@ export function keySubpath(key: string): string {
 	return key.split("/").slice(2).join("/");
 }
 
+/** Where an entry's item sits in its repo: its recorded path, else the path its key spells. */
+export function entryItemPath(
+	key: string,
+	entry: Pick<ManifestEntry, "sourceSubpath">,
+): string {
+	return entry.sourceSubpath || keySubpath(key);
+}
+
 /**
  * The source `add` takes to reach a remote key's repo again: `owner/repo`
  * shorthand for GitHub over HTTPS (or no recorded clone URL), else the clone
@@ -482,7 +491,7 @@ export function resolveGuardedSourceDir(
 	key: string,
 	sourceSubpath: string | undefined,
 ): GuardedSourceDir {
-	return guardSourceDir(cloneRoot, sourceSubpath || keySubpath(key));
+	return guardSourceDir(cloneRoot, entryItemPath(key, { sourceSubpath }));
 }
 
 export type GuardedSourceDir =

@@ -27,19 +27,22 @@ vi.mock("../../src/update-check.js", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../src/update-check.js")>()),
 	checkForUpdate: vi.fn(),
 	resolveGroupTarget: vi.fn(),
+	listTagsOnce: vi.fn(),
 }));
 
 import { runUpdate } from "../../src/commands/update.js";
 import { ExitSignal } from "../../src/exit-signal.js";
 import { cloneSource } from "../../src/git-clone.js";
-import type { ManifestEntry } from "../../src/manifest.js";
+import { type ManifestEntry, readManifest } from "../../src/manifest.js";
 import { agntcCommand, projectScope } from "../../src/scope.js";
 import { repoFromKey } from "../../src/source-parser.js";
 import { TerminalUi } from "../../src/terminal/terminal-ui.js";
+import { MachineUi } from "../../src/ui.js";
 import {
 	categorizeMember,
 	checkForUpdate,
 	type GroupTarget,
+	listTagsOnce,
 	resolveGroupTarget,
 } from "../../src/update-check.js";
 import { Terminal } from "./prompts/terminal.js";
@@ -99,6 +102,7 @@ beforeEach(async () => {
 		await cp(fixture, tempDir, { recursive: true });
 		return { tempDir, commit: NEW };
 	});
+	vi.mocked(listTagsOnce).mockResolvedValue(new Map());
 	vi.mocked(resolveGroupTarget).mockImplementation(async (group) =>
 		targetOf(group.members[0]!.key),
 	);
@@ -930,6 +934,171 @@ describe("a local pack taking over a loose skill from its folder", () => {
 		]);
 		expect(ended.slice(-3)).toEqual(close("2 failed"));
 		expect(ended.filter((line) => line.includes("✓"))).toEqual([]);
+	});
+});
+
+describe("a repo releasing each folder on its own", () => {
+	const SOURCE = "leeovery/agentic-skills";
+	const OLD_TAGS = ["v0.2.4", "v0.2.5", "v0.2.6", "v0.2.7", "v0.2.8"];
+
+	/**
+	 * agentic-skills once its laravel and go folders release on their own:
+	 * plain tags up to v0.2.8, then `laravel/v0.2.9` and `go/v0.3.0`. Its packs
+	 * and a skill taken loose from laravel's are installed at v0.2.8, ^0.2.8.
+	 */
+	async function releasedByFolder(
+		installs: Record<string, ManifestEntry> = INSTALLS(),
+	): Promise<void> {
+		await repo(
+			SOURCE,
+			{
+				"laravel/agntc.json": PACK,
+				...prefixed("laravel/", SKILLS("eloquent", "queues")),
+				"nuxt/agntc.json": PACK,
+				...prefixed("nuxt/", SKILLS("nitro")),
+				"go/agntc.json": PACK,
+				...prefixed("go/", SKILLS("goroutines")),
+			},
+			{ kind: "check-failed", reason: "resolved from the listing" },
+		);
+		vi.mocked(listTagsOnce).mockResolvedValue(
+			new Map([
+				[
+					`https://github.com/${SOURCE}.git`,
+					{
+						ok: true,
+						tags: [
+							...OLD_TAGS.map((tag) => ({ tag, sha: OLD })),
+							{ tag: "laravel/v0.2.9", sha: NEW },
+							{ tag: "go/v0.3.0", sha: NEW },
+						],
+					},
+				],
+			]),
+		);
+		const actual = await vi.importActual<
+			typeof import("../../src/update-check.js")
+		>("../../src/update-check.js");
+		vi.mocked(resolveGroupTarget).mockImplementation(actual.resolveGroupTarget);
+		await installed(installs);
+	}
+
+	const AT_V028 = { ref: "v0.2.8", constraint: "^0.2.8" };
+	const skillFiles = (skill: string) => [
+		`.claude/skills/${skill}/`,
+		`.claude/skills/${skill}/SKILL.md`,
+	];
+	const pack = (skill: string) =>
+		entry(SOURCE, { ...AT_V028, type: "pack", files: skillFiles(skill) });
+	const looseEloquent = () =>
+		entry(SOURCE, {
+			...AT_V028,
+			sourceSubpath: "laravel/skills/eloquent",
+			files: skillFiles("eloquent"),
+		});
+	const INSTALLS = () => ({
+		[`${SOURCE}/laravel`]: pack("queues"),
+		[`${SOURCE}/nuxt`]: pack("nitro"),
+		[`${SOURCE}/go`]: pack("goroutines"),
+		[`${SOURCE}/eloquent`]: looseEloquent(),
+	});
+
+	// The loose skill reads laravel's tags, so it groups with the laravel
+	// pack, which takes it over as it lands. go's own tags hold none in
+	// ^0.2.8, as its first release is 0.3.0.
+	it("moves laravel's installs to its own tag, and leaves the others on theirs", async () => {
+		await releasedByFolder();
+
+		expect(await drawn()).toEqual([
+			HEADER,
+			"",
+			" ✓ leeovery/agentic-skills/laravel   ^0.2.8   v0.2.8 → laravel/v0.2.9",
+			"   ├─ laravel                                 pack · 2 skills",
+			"   └─ eloquent                                is now part of the pack",
+			"                                              leeovery/agentic-skills/laravel",
+			" ○ leeovery/agentic-skills           ^0.2.8   up to date",
+			" ! leeovery/agentic-skills/go        ^0.2.8   no tags satisfy ^0.2.8",
+			...close("2 updated  ·  1 up to date  ·  1 not checked"),
+		]);
+	});
+
+	it("moves a skill taken loose from laravel's folder to laravel's tag", async () => {
+		await releasedByFolder({
+			[`${SOURCE}/nuxt`]: pack("nitro"),
+			[`${SOURCE}/eloquent`]: looseEloquent(),
+		});
+
+		expect(await drawn()).toEqual([
+			HEADER,
+			"",
+			" ✓ leeovery/agentic-skills/laravel   ^0.2.8   v0.2.8 → laravel/v0.2.9",
+			"   └─ eloquent                                skill",
+			" ○ leeovery/agentic-skills           ^0.2.8   up to date",
+			...close("1 updated  ·  1 up to date"),
+		]);
+		const recorded = await readManifest(projectDir);
+		expect(recorded[`${SOURCE}/eloquent`]).toMatchObject({
+			ref: "laravel/v0.2.9",
+			constraint: "^0.2.8",
+			commit: NEW,
+		});
+		expect(recorded[`${SOURCE}/nuxt`]).toMatchObject({ ref: "v0.2.8" });
+	});
+
+	it("reports the same run in machine mode", async () => {
+		await releasedByFolder();
+		const ui = new MachineUi("update", "project");
+
+		const exit = await runUpdate(undefined, {}, ui, projectScope(projectDir))
+			.then(() => 0)
+			.catch((err) => (err instanceof ExitSignal ? err.code : 1));
+
+		expect(ui.document(exit)).toEqual({
+			ok: true,
+			command: "update",
+			scope: "project",
+			items: [
+				{
+					key: `${SOURCE}/laravel`,
+					status: "updated",
+					type: "pack",
+					ref: "laravel/v0.2.9",
+					commit: NEW,
+					constraint: "^0.2.8",
+					previousRef: "v0.2.8",
+					previousCommit: OLD,
+				},
+				{
+					key: `${SOURCE}/nuxt`,
+					status: "up-to-date",
+					type: "pack",
+					ref: "v0.2.8",
+					commit: OLD,
+					constraint: "^0.2.8",
+				},
+				{
+					key: `${SOURCE}/go`,
+					status: "constrained-no-match",
+					type: "pack",
+					ref: "v0.2.8",
+					commit: OLD,
+					constraint: "^0.2.8",
+				},
+				{
+					key: `${SOURCE}/eloquent`,
+					status: "absorbed",
+					type: "skill",
+					ref: "v0.2.8",
+					commit: OLD,
+					constraint: "^0.2.8",
+					message: `${SOURCE}/eloquent is now part of the pack ${SOURCE}/laravel`,
+				},
+			],
+			warnings: [],
+			notes: [
+				`${SOURCE}/laravel now includes eloquent, installed on its own before`,
+			],
+		});
 	});
 });
 

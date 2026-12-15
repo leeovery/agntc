@@ -26,9 +26,11 @@ import { SSH_REFUSAL } from "./helpers/git-mocks.js";
 function makeGroup(
 	memberKeys: string[],
 	versionIntent: string | null,
+	releasable: string | null = null,
 ): EntryGroup {
 	return {
 		cloneUrl: "https://github.com/owner/repo.git",
+		releasable,
 		versionIntent,
 		constrained:
 			typeof versionIntent === "string" && versionIntent.startsWith("^"),
@@ -75,6 +77,32 @@ describe("groupLabel", () => {
 
 		expect(groupLabel(standalone, [standalone])).toBe("owner/repo");
 		expect(groupLabel(collection, [collection])).toBe("owner/repo");
+	});
+
+	it("names a group reading a releasable's tags as a pack at that folder is keyed", () => {
+		const laravel = makeGroup(["owner/repo/laravel"], "^0.2.8", "laravel");
+		const go = makeGroup(["owner/repo/go"], "^0.2.8", "go");
+		const plain = makeGroup(["owner/repo/nuxt"], "^0.2.8");
+		const groups = [laravel, go, plain];
+
+		expect(groupLabel(laravel, groups)).toBe("owner/repo/laravel");
+		expect(groupLabel(go, groups)).toBe("owner/repo/go");
+		expect(groupLabel(plain, groups)).toBe("owner/repo");
+	});
+
+	it("adds the intent only where another group shares a releasable group's label", () => {
+		const caret = makeGroup(["owner/repo/laravel"], "^0.2.8", "laravel");
+		const pin = makeGroup(
+			["owner/repo/laravel/a"],
+			"laravel/v0.2.9",
+			"laravel",
+		);
+		const other = makeGroup(["owner/repo/go"], "^0.2.8", "go");
+		const groups = [caret, pin, other];
+
+		expect(groupLabel(caret, groups)).toBe("owner/repo/laravel@^0.2.8");
+		expect(groupLabel(pin, groups)).toBe("owner/repo/laravel@laravel/v0.2.9");
+		expect(groupLabel(other, groups)).toBe("owner/repo/go");
 	});
 });
 

@@ -34,25 +34,32 @@ export function repoOf(group: EntryGroup): string {
 }
 
 /**
- * The single human label a group's repo shows across every surface — its
- * row, its Next items and its block subject — so all of them name it alike.
+ * The single human label a group shows across every surface — its row, its
+ * Next items and its block subject — so all of them name it alike.
  *
- * Almost always a repo has one group in a run, so the label is the bare
- * `owner/repo`. When one repo yields MULTIPLE groups (members added at different
- * intents), a bare label would merge two distinct groups' version info into one
- * indistinguishable line — a correctness bug — so each group disambiguates by
- * appending its intent: `@^1.2.3` (constrained caret), `@v2.0.0` / `@main`
- * (unconstrained exact-pin / branch), or the `@HEAD` sentinel for a HEAD-tracked
- * (`versionIntent === null`) group. Because `versionIntent = constraint ?? ref`,
- * the one suffix rule covers every case with no branch on `group.constrained`.
+ * A group reading a releasable's tags is named as a pack at that folder is
+ * keyed, `owner/repo/<releasable>`; any other by its bare `owner/repo`. Almost
+ * always that names one group in a run. When several groups share it (members
+ * added at different intents), a bare label would merge their version info
+ * into one indistinguishable line — a correctness bug — so each appends its
+ * intent: `@^1.2.3` (constrained caret), `@v2.0.0` / `@main` (unconstrained
+ * exact-pin / branch), or the `@HEAD` sentinel for a HEAD-tracked
+ * (`versionIntent === null`) group. Because `versionIntent = constraint ??
+ * ref`, the one suffix rule covers every case with no branch on
+ * `group.constrained`.
  */
 export function groupLabel(group: EntryGroup, groups: EntryGroup[]): string {
-	const base = repoOf(group);
-	if (groups.filter((g) => repoOf(g) === base).length === 1) {
+	const base = labelBase(group);
+	if (groups.filter((g) => labelBase(g) === base).length === 1) {
 		return base;
 	}
 	const suffix = group.versionIntent === null ? "HEAD" : group.versionIntent;
 	return `${base}@${suffix}`;
+}
+
+function labelBase(group: EntryGroup): string {
+	const repo = repoOf(group);
+	return group.releasable === null ? repo : `${repo}/${group.releasable}`;
 }
 
 const CATEGORY: Record<PluginOutcome["status"], keyof UpdateTally> = {

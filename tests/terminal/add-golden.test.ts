@@ -396,6 +396,27 @@ describe("an add of one thing", () => {
 	});
 });
 
+describe("an add of a folder released on its own", () => {
+	it("resolves over the folder's tags, its row showing the folder's tag as stored, too wide a meta for its column moving the detail down", async () => {
+		await upstream(MENU_SOURCE);
+		vi.mocked(fetchRemoteTags).mockResolvedValue([
+			"v0.2.4",
+			"v0.2.8",
+			"laravel/v0.2.9",
+			"laravel/v0.3.0-beta.1",
+			"go/v0.3.0",
+		]);
+
+		expect(await drawn({ source: "owner/repo/laravel" })).toEqual([
+			HEADER,
+			"",
+			" ✓ owner/repo   laravel/v0.2.9 ^0.2.9",
+			"                                    1 pack",
+			"   └─ laravel                       pack · 2 skills",
+		]);
+	});
+});
+
 describe("an add with files in the way", () => {
 	it("asks about another entry's under its row where the menu was, then says on the source's row whose went", async () => {
 		await upstream({ "a/SKILL.md": "", "b/SKILL.md": "" });
