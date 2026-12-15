@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-15
+
+Install each folder of a repo at its own release version, and use repos in GitLab subgroups.
+
+💥 Breaking
+- Usage errors in machine mode (`--json` or no terminal) now print one JSON document and exit 1 instead of commander's text — scripts parsing that text should read the document's `ok` and `error` fields.
+
+✨ Added
+- Folders released on their own with `<folder>/vX.Y.Z` tags are versioned separately — `add`, `update` and `list` read each install's own folder tags, so a folder's releases never reach its siblings' installs.
+- `add --all`, a constraint or `--skill` over a repo with per-folder releases installs each pick at its own version, with each item's version shown in the add output.
+- A folder's version history includes the plain tags from before it was released on its own, so older installs stay up to date and change version can go back past the switch.
+- Install from repos in GitLab subgroups — a URL path segment ending `.git`, or GitLab's `/-/`, marks where the repo ends, and keys use the repo's full path.
+- A hint to name a subgroup repo by its clone URL appears when a URL without a `.git` marker can't be found.
+- Failed picks in `add --json` output carry `ref`, `commit` and `constraint`, and each installed item reports the version it resolved to.
+- `update` groups and labels installs of a folder released on its own as `<repo>/<folder>`.
+
+🔧 Changed
+- In machine mode git never stops to ask for credentials or host-key confirmation — it fails at once instead.
+- Git calls run from the filesystem root, so a project's own git config no longer reaches a source's repo.
+- `update` lists each repo's tags once per run.
+- An unknown command now says `unknown command '<x>'`, and `agntc help add` shows `add`'s help.
+- The out-of-range version note speaks only for members left at the target's version.
+
+🐛 Fixed
+- Newer tags and the newest version are ordered by version rather than list order, so `v0.10.0` comes after `v0.2.0`.
+- The newer version outside a range is named only when it is above the match.
+- The never-downgrade check is applied consistently across update, list and its JSON.
+- Temporary clones are removed when a run exits, including on Ctrl-C, SIGTERM and SIGHUP.
+- `@0.2.8` now finds a `v0.2.8` tag.
+- A pin at another folder's tag is told of its own item's release at that version.
+
 ## [0.6.0] - 2026-10-17
 
 ✨ Added
