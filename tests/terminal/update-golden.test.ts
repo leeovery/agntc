@@ -1187,6 +1187,49 @@ describe("a repo releasing each folder on its own", () => {
 	});
 });
 
+describe("an entry whose new key another entry held", () => {
+	it("advises it to update again under Next once that entry moved away during the run", async () => {
+		await repo(
+			"owner/repo",
+			{
+				"a/x/agntc.json": PACK,
+				...prefixed("a/x/", SKILLS("p")),
+				"b/x/SKILL.md": "new",
+			},
+			constrained("v1.1.0"),
+		);
+		await installed({
+			"owner/repo/b/x": entry("owner/repo", {
+				ref: "v1.0.0",
+				constraint: "^1.0.0",
+				type: "pack",
+				files: [".claude/skills/q/", ".claude/skills/q/SKILL.md"],
+			}),
+			"owner/repo/x": entry("owner/repo", {
+				ref: "v1.0.0",
+				constraint: "^1.0.0",
+				type: "pack",
+				sourceSubpath: "a/x",
+				files: [".claude/skills/p/", ".claude/skills/p/SKILL.md"],
+			}),
+		});
+
+		expect(await drawn()).toEqual([
+			HEADER,
+			"",
+			" ✗ owner/repo   ^1.0.0   v1.0.0 → v1.1.0",
+			"   ├─ ✗ x                can't be updated: it would move to owner/repo/x, which is already",
+			"   │                     installed. The existing install is unchanged.",
+			"   └─ ✓ x                pack · 1 skill · now keyed owner/repo/a/x",
+			"",
+			" Next",
+			"   owner/repo/b/x — owner/repo/x moved during this run, so update it again:",
+			"     npx agntc update owner/repo/b/x",
+			...close("1 updated  ·  1 not updated"),
+		]);
+	});
+});
+
 function prefixed(
 	prefix: string,
 	files: Record<string, string>,

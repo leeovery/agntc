@@ -39,6 +39,7 @@ vi.mock("../src/copy-safety.js", async (importOriginal) => {
 });
 
 import type { CloneReinstallResult } from "../src/clone-reinstall.js";
+import { buildAbortMessage } from "../src/clone-reinstall.js";
 import { copyBareSkill } from "../src/copy-bare-skill.js";
 import {
 	assertSubpathWithinClone,
@@ -76,6 +77,7 @@ import {
 	processGroupUpdate,
 	reinstallInTurn,
 	withAbsorptions,
+	withFreedKeys,
 } from "../src/update-groups.js";
 import { makeEntry, makeManifest } from "./helpers/factories.js";
 
@@ -625,6 +627,75 @@ describe("withAbsorptions", () => {
 				"was removed — the pack owner/repo/pack took it over, then failed to install",
 			),
 		);
+	});
+});
+
+describe("withFreedKeys", () => {
+	const reason = "it would move to owner/repo/x, which is already installed";
+
+	function abortedOn(
+		takenKey: string,
+	): Extract<PluginOutcome, { status: "aborted" }> {
+		const message = buildAbortMessage(
+			"owner/repo/b/x",
+			makeEntry({ type: "pack" }),
+			{ reason, takenKey },
+			"project",
+		);
+		return {
+			status: "aborted",
+			key: "owner/repo/b/x",
+			takenKey,
+			summary: message.plain,
+			message,
+		};
+	}
+
+	it("advises updating again where the key it waited on is no longer held", () => {
+		const [outcome] = withFreedKeys(
+			[abortedOn("owner/repo/x")],
+			makeManifest({ "owner/repo/a/x": makeEntry() }),
+			"global",
+		);
+
+		const detail = `can't be updated: ${reason}. The existing install is unchanged.`;
+		const text = `owner/repo/b/x ${detail}`;
+		expect(outcome).toEqual({
+			status: "aborted",
+			key: "owner/repo/b/x",
+			takenKey: "owner/repo/x",
+			summary: `${text} owner/repo/x moved during this run, so update it again: npx agntc update -g owner/repo/b/x`,
+			message: {
+				subject: "owner/repo/b/x",
+				detail,
+				text,
+				remedy: {
+					lead: "owner/repo/x moved during this run, so update it again:",
+					steps: [{ command: "npx agntc update -g owner/repo/b/x" }],
+				},
+				plain: `${text} owner/repo/x moved during this run, so update it again: npx agntc update -g owner/repo/b/x`,
+			},
+		});
+	});
+
+	it("keeps the remove and re-add where the key is still held", () => {
+		const aborted = abortedOn("owner/repo/x");
+
+		expect(
+			withFreedKeys(
+				[aborted],
+				makeManifest({ "owner/repo/x": makeEntry() }),
+				"project",
+			),
+		).toEqual([aborted]);
+	});
+
+	it("leaves an abort on anything but a held key as it is", () => {
+		const { takenKey: _, ...aborted } = abortedOn("owner/repo/x");
+
+		expect(withFreedKeys([aborted], makeManifest({}), "project")).toEqual([
+			aborted,
+		]);
 	});
 });
 

@@ -10,20 +10,38 @@ import {
 
 /**
  * What a unit's outcomes leave the reader: a reinstall's notes, which print
- * under the row the unit settles into, and a failure's remedy, under Next,
- * named as its row names it, a local entry's folder shortened against `home`.
+ * under the row the unit settles into, and a failure's remedy, under Next.
  */
 export function reportOutcomes(
 	outcomes: PluginOutcome[],
 	ui: Ui,
 	home: string,
 ): void {
+	reportNotes(outcomes, ui);
+	reportRemedies(outcomes, ui, home);
+}
+
+/** A reinstall's notes, which print under the row the unit settles into. */
+export function reportNotes(outcomes: PluginOutcome[], ui: Ui): void {
 	for (const outcome of outcomes) {
 		if (isSuccessOutcome(outcome)) {
 			for (const note of outcome.notes) {
 				ui.note(note);
 			}
 		}
+	}
+}
+
+/**
+ * A failure's remedy, under Next, named as its row names it, a local entry's
+ * folder shortened against `home`.
+ */
+export function reportRemedies(
+	outcomes: PluginOutcome[],
+	ui: Ui,
+	home: string,
+): void {
+	for (const outcome of outcomes) {
 		const item =
 			"message" in outcome && outcome.message !== undefined
 				? remedyItem(outcome.message, home)
