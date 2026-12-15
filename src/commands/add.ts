@@ -276,11 +276,18 @@ export async function resolveTagConstraint(
  * the bare form is. Any other ref, a folder's tag included, as given.
  */
 function heldForm(ref: string | null, tags: readonly string[]): string | null {
-	if (ref === null || tags.includes(ref) || readTag(ref)?.folder !== null) {
-		return ref;
+	if (ref === null) {
+		return null;
 	}
-	const other = ref.startsWith("v") ? ref.slice(1) : `v${ref}`;
-	return tags.includes(other) ? other : ref;
+	return forms(ref).find((form) => tags.includes(form)) ?? ref;
+}
+
+/** A ref, then, for a plain version, its other form: `v0.2.8` and `0.2.8`, either way round. */
+function forms(ref: string): string[] {
+	if (readTag(ref)?.folder !== null) {
+		return [ref];
+	}
+	return [ref, ref.startsWith("v") ? ref.slice(1) : `v${ref}`];
 }
 
 /** A listing that fails mustn't break a ref add: the ref is taken as given. */
@@ -331,14 +338,21 @@ function resolveOver(
 		: { ref: latest.tag, constraint: `^${latest.version}` };
 }
 
+/** A ref as the item at `path` reads it: its releasable's tag of it, in whichever form the folder holds a plain version, else as given. */
 function releaseRef(
 	tags: readonly string[],
 	ref: string,
 	path: string,
 ): string {
 	const releasable = releasableOf(tags, path);
-	const folderTag = `${releasable}/${ref}`;
-	return releasable !== null && tags.includes(folderTag) ? folderTag : ref;
+	if (releasable === null) {
+		return ref;
+	}
+	return (
+		forms(ref)
+			.map((form) => `${releasable}/${form}`)
+			.find((tag) => tags.includes(tag)) ?? ref
+	);
 }
 
 function noTagsSatisfy(constraint: string, key: string): string {
