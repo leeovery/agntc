@@ -97,7 +97,10 @@ function updateSourceDirOf(
 	key: string,
 	sourceSubpath: string | undefined,
 ): string {
-	const guarded = resolveGuardedSourceDir(cloneRoot, key, sourceSubpath);
+	const guarded = resolveGuardedSourceDir(cloneRoot, key, {
+		sourceSubpath,
+		cloneUrl: null,
+	});
 	if (!guarded.ok) {
 		throw new Error(guarded.message);
 	}

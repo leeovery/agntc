@@ -6,6 +6,7 @@ import {
 	execGit,
 	GIT_ATTEMPTS,
 	isFinalGitError,
+	isRepoNotFound,
 	withGitRetry,
 } from "./git-utils.js";
 import type { ParsedSource } from "./source-parser.js";
@@ -65,12 +66,31 @@ async function cloneInto(
 	return { tempDir, commit: stdout.trim() };
 }
 
-function cloneError(err: unknown): Error {
+function cloneError(err: unknown): string {
 	if (isFinalGitError(err)) {
-		return new Error(`git clone failed: ${errorMessage(err)}`);
+		return `git clone failed: ${errorMessage(err)}`;
 	}
+	return `git clone failed after ${GIT_ATTEMPTS} attempts: ${errorMessage(err)}`;
+}
+
+const SUBGROUP_HINT =
+	"A repo in a subgroup is named by its clone URL, ending .git";
+
+/**
+ * A failure to reach `parsed`'s repo, saying `message`. Where git found no
+ * repo at a URL that was read as its first two segments though more followed,
+ * it adds that a repo in a subgroup is named by its clone URL.
+ */
+export function reachError(
+	parsed: ParsedSource,
+	err: unknown,
+	message = errorMessage(err),
+): Error {
+	const unmarked = parsed.type !== "local-path" && parsed.unmarked === true;
 	return new Error(
-		`git clone failed after ${GIT_ATTEMPTS} attempts: ${errorMessage(err)}`,
+		unmarked && isRepoNotFound(err)
+			? `${message.trimEnd()}\n${SUBGROUP_HINT}`
+			: message,
 	);
 }
 
@@ -92,7 +112,7 @@ export async function cloneSource(parsed: ParsedSource): Promise<CloneResult> {
 		);
 	} catch (err: unknown) {
 		await cleanupTempDir(tempDir);
-		throw cloneError(err);
+		throw reachError(parsed, err, cloneError(err));
 	}
 }
 

@@ -612,7 +612,7 @@ function sourceRootName({
 }: NukeReinstallOptions): string {
 	return existingEntry.commit === null
 		? basename(cloneRoot)
-		: memberName(repoFromKey(key));
+		: memberName(repoFromKey(key, existingEntry.cloneUrl));
 }
 
 function skillAt(path: string, name: string): InstallItem {

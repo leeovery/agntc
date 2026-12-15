@@ -469,7 +469,7 @@ export async function reinstallEntry(
 		// clone-failed result this branch already returns. cloneRoot stays the whole
 		// clone (tempDir), so within-clone cross-member symlinks are allowed and only
 		// escapes beyond it are rejected.
-		const guarded = resolveGuardedSourceDir(tempDir, key, entry.sourceSubpath);
+		const guarded = resolveGuardedSourceDir(tempDir, key, entry);
 		if (!guarded.ok) {
 			return {
 				status: "failed",

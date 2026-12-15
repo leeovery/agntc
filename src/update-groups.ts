@@ -545,11 +545,7 @@ async function reinstallMember(
 	// invariant. The clone ref (`cloneRef`) stays SEPARATE below — a branch/HEAD
 	// group clones the stored ref (`undefined` override) yet displays its intent.
 	try {
-		const guarded = resolveGuardedSourceDir(
-			clone.root,
-			key,
-			entry.sourceSubpath,
-		);
+		const guarded = resolveGuardedSourceDir(clone.root, key, entry);
 		if (!guarded.ok) {
 			return mapReinstallResultToOutcome(
 				key,

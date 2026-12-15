@@ -10,6 +10,7 @@ import {
 	GIT_ATTEMPTS,
 	type GitError,
 	isFinalGitError,
+	isRepoNotFound,
 	lsRemote,
 	withGitRetry,
 } from "../src/git-utils.js";
@@ -264,6 +265,29 @@ describe("isFinalGitError", () => {
 		expect(isFinalGitError({ stderr: SSH_REFUSAL, timedOut: false })).toBe(
 			false,
 		);
+	});
+});
+
+describe("isRepoNotFound", () => {
+	it.each([
+		"remote: Repository not found.\nfatal: repository 'https://github.com/o/r.git/' not found",
+		"ERROR: The project you were looking for could not be found or you don't have permission to view it.\nfatal: Could not read from remote repository.",
+		"fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.",
+		"fatal: could not read Username for 'https://gitlab.com': terminal prompts disabled",
+		"remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://gitlab.com/group/sub.git/'",
+	])("is a repo not found for: %s", (stderr) => {
+		expect(isRepoNotFound({ stderr, timedOut: false })).toBe(true);
+	});
+
+	it("is not for a timeout or a network failure", () => {
+		expect(isRepoNotFound({ stderr: "", timedOut: true })).toBe(false);
+		expect(
+			isRepoNotFound({
+				stderr:
+					"fatal: unable to access 'https://gitlab.com/o/r.git/': Could not resolve host: gitlab.com",
+				timedOut: false,
+			}),
+		).toBe(false);
 	});
 });
 

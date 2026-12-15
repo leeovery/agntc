@@ -11,6 +11,7 @@ import {
 	locateSource,
 	memberName,
 	repoFromKey,
+	splitCloneUrl,
 } from "./source-parser.js";
 
 /**
@@ -56,30 +57,22 @@ export function isSameSource(a: SourceId, b: SourceId): boolean {
 	return isContained(a.root, b.root) || isContained(b.root, a.root);
 }
 
-const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
-
 /**
- * The repo a clone URL names, as `host/owner/repo`. Its protocol, login, port
- * and `.git` suffix don't change the repo, so `https://github.com/o/r.git` and
+ * The repo a clone URL names, as `host/owner/repo`, its owner a GitLab group
+ * and subgroups where it has them. Its protocol, login, port and `.git` suffix
+ * don't change the repo, so `https://github.com/o/r.git` and
  * `git@github.com:o/r` name one. A URL without a host names itself.
  */
 function remoteRepoOf(cloneUrl: string): string {
-	const scheme = URL_SCHEME.exec(cloneUrl)?.[0];
-	const rest = cloneUrl.slice(scheme?.length ?? 0);
-	const hostEnd = rest.indexOf(scheme === undefined ? ":" : "/");
-	if (hostEnd === -1) {
+	const split = splitCloneUrl(cloneUrl);
+	if (split === null) {
 		return cloneUrl;
 	}
-	const host = rest
-		.slice(0, hostEnd)
+	const host = split.host
 		.replace(/^.*@/, "")
 		.replace(/:\d*$/, "")
 		.toLowerCase();
-	const repo = rest
-		.slice(hostEnd + 1)
-		.replace(/^\/+|\/+$/g, "")
-		.replace(/\.git$/, "");
-	return `${host}/${repo}`;
+	return `${host}/${split.path}`;
 }
 
 /** The folder a local entry was added from: recorded, or derived from its key. */
@@ -107,7 +100,9 @@ function localKeyPath(key: string, root: string): string {
  * folder ({@link localRootOf}).
  */
 export function sourceKeyOf(key: string, entry: ManifestEntry): string {
-	return entry.commit === null ? localRootOf(key, entry) : repoFromKey(key);
+	return entry.commit === null
+		? localRootOf(key, entry)
+		: repoFromKey(key, entry.cloneUrl);
 }
 
 /**

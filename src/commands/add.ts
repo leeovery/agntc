@@ -65,7 +65,7 @@ import {
 } from "../entry-source.js";
 import { errorMessage } from "../errors.js";
 import { ExitSignal } from "../exit-signal.js";
-import { cleanupTempDir, cloneSource } from "../git-clone.js";
+import { cleanupTempDir, cloneSource, reachError } from "../git-clone.js";
 import { fetchDefaultBranch, fetchRemoteTags } from "../git-utils.js";
 import {
 	clashLines,
@@ -292,7 +292,11 @@ function forms(ref: string): string[] {
 
 /** A listing that fails mustn't break a ref add: the ref is taken as given. */
 function listTags(parsed: TaggedSource): Promise<string[]> {
-	const listing = fetchRemoteTags(resolveCloneUrl(parsed));
+	const listing = fetchRemoteTags(resolveCloneUrl(parsed)).catch(
+		(err: unknown) => {
+			throw reachError(parsed, err);
+		},
+	);
 	return parsed.ref === null ? listing : listing.catch((): string[] => []);
 }
 

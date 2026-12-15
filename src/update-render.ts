@@ -24,13 +24,12 @@ import {
 import type { VersionMove } from "./version-resolve.js";
 
 /**
- * The `owner/repo` a group installs from, taken from its first member key.
- * Every member of a group shares one repo, and a member key is `owner/repo`
- * for a standalone or `owner/repo/<member>` for an entry from a multi-item repo — the
- * first two segments are the repo either way, so the member suffix is stripped.
+ * The `owner/repo` a group installs from, taken from its first member's key:
+ * every member of a group shares one repo.
  */
 export function repoOf(group: EntryGroup): string {
-	return repoFromKey(group.members[0]!.key);
+	const { key, entry } = group.members[0]!;
+	return repoFromKey(key, entry.cloneUrl);
 }
 
 /**

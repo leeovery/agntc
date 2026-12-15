@@ -79,6 +79,21 @@ describe("groupLabel", () => {
 		expect(groupLabel(collection, [collection])).toBe("owner/repo");
 	});
 
+	it("names a subgroup repo's group by its whole path, read from the clone URL", () => {
+		const cloneUrl = "https://gitlab.com/group/sub/repo.git";
+		const group: EntryGroup = {
+			cloneUrl,
+			releasable: "laravel",
+			versionIntent: "^1.0.0",
+			constrained: true,
+			members: [
+				{ key: "group/sub/repo/laravel", entry: makeEntry({ cloneUrl }) },
+			],
+		};
+
+		expect(groupLabel(group, [group])).toBe("group/sub/repo/laravel");
+	});
+
 	it("names a group reading a releasable's tags as a pack at that folder is keyed", () => {
 		const laravel = makeGroup(["owner/repo/laravel"], "^0.2.8", "laravel");
 		const go = makeGroup(["owner/repo/go"], "^0.2.8", "go");
