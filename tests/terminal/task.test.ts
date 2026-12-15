@@ -5,7 +5,7 @@ const HIDE = "\x1b[?25l";
 const SHOW = "\x1b[?25h";
 const CLEAR = "\r\x1b[2K";
 const FRAMES = [..."⠁⠂⠄⡀⢀⠠⠐⠈"];
-const EVENTS = ["exit", "SIGINT", "SIGTERM", "SIGTSTP"] as const;
+const EVENTS = ["exit", "SIGINT", "SIGTERM", "SIGHUP", "SIGTSTP"] as const;
 
 class Capture {
 	writes: string[] = [];

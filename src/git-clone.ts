@@ -34,10 +34,16 @@ function track(tempDir: string): void {
 	}
 }
 
-/** The exit hook: removes every clone's folder its caller didn't clean up. */
+/**
+ * The exit hook: removes every clone's folder its caller didn't clean up. A
+ * removal that fails is passed over, so the rest go and the exit's code
+ * stands.
+ */
 export function removeUncleanedClones(): void {
 	for (const tempDir of uncleaned) {
-		rmSync(tempDir, { recursive: true, force: true });
+		try {
+			rmSync(tempDir, { recursive: true, force: true });
+		} catch {}
 	}
 	uncleaned.clear();
 }

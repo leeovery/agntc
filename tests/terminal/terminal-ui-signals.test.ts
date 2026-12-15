@@ -9,7 +9,7 @@ const CLEAR = "\r\x1b[2K";
 const DIM = "\x1b[2m";
 const NORMAL = "\x1b[22m";
 const SUSPEND = "\x1a";
-const EVENTS = ["exit", "SIGINT", "SIGTERM", "SIGTSTP"] as const;
+const EVENTS = ["exit", "SIGINT", "SIGTERM", "SIGHUP", "SIGTSTP"] as const;
 
 const HEADER: Header = { command: "update", where: "~/project", version: "1" };
 const REMOVE = "npx agntc remove o/r/laravel";
@@ -88,6 +88,7 @@ afterEach(() => {
 describe.each([
 	["SIGINT", 130],
 	["SIGTERM", 143],
+	["SIGHUP", 129],
 ] as const)("a %s", (signal, code) => {
 	/** The run exited once, with the signal's code, its terminal given back: cooked, the cursor shown, nothing listening. */
 	function expectExited(exits: (Moment & { code: number })[], text: string) {
@@ -97,7 +98,7 @@ describe.each([
 		expect(exit?.text).toBe(text);
 		expect(exit?.raw).toBe(false);
 		expect(cursorShown(exit?.text ?? "")).toBe(true);
-		expect(exit?.listening).toEqual([0, 0, 0, 0]);
+		expect(exit?.listening).toEqual([0, 0, 0, 0, 0]);
 	}
 
 	it("under a spinner clears it, prints what it held, the Next items, then ○ Cancelled, and exits", async () => {
@@ -238,7 +239,7 @@ describe("a SIGTSTP", () => {
 		expect(term.host.kill.mock.calls).toEqual([[0, "SIGTSTP"]]);
 		const [stop] = stops;
 		expect(stop?.text).toBe(`${spun}${SHOW}`);
-		expect(stop?.listening).toEqual([1, 1, 1, 0]);
+		expect(stop?.listening).toEqual([1, 1, 1, 1, 0]);
 		expect(term.output.text).toBe(`${spun}${SHOW}${HIDE}`);
 		vi.advanceTimersByTime(80);
 		expect(
@@ -278,7 +279,7 @@ describe("a SIGTSTP", () => {
 		async function expectStoppedForTheShell(stop: Moment | undefined) {
 			expect(stop?.raw).toBe(false);
 			expect(cursorShown(stop?.text ?? "")).toBe(true);
-			expect(stop?.listening).toEqual([1, 1, 1, 0]);
+			expect(stop?.listening).toEqual([1, 1, 1, 1, 0]);
 			expect(await screenOf(stop?.text ?? "")).toEqual([" · before"]);
 		}
 
@@ -382,11 +383,11 @@ describe("the run's signals", () => {
 		const { term, ui } = run();
 		ui.begin();
 		expect(EVENTS.map((event) => term.host.listenerCount(event))).toEqual([
-			1, 1, 1, 1,
+			1, 1, 1, 1, 1,
 		]);
 		ui.end();
 		expect(EVENTS.map((event) => term.host.listenerCount(event))).toEqual([
-			0, 0, 0, 0,
+			0, 0, 0, 0, 0,
 		]);
 	});
 });

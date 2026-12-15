@@ -4,11 +4,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("node:child_process");
+vi.mock("node:fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:fs")>();
+	return { ...actual, rmSync: vi.fn(actual.rmSync) };
+});
 vi.mock("node:os", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:os")>();
 	return { ...actual, tmpdir: vi.fn(actual.tmpdir) };
 });
 
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import {
 	cleanupTempDir,
@@ -74,6 +79,19 @@ describe("clones left at exit", () => {
 		removeUncleanedClones();
 
 		expect(await exists(tempDir)).toBe(true);
+	});
+
+	it("passes over a removal that fails, removing the rest without throwing", async () => {
+		const first = await cloneSource(PARSED);
+		const second = await cloneSource(PARSED);
+		vi.mocked(rmSync).mockImplementationOnce(() => {
+			throw new Error("EBUSY");
+		});
+
+		expect(() => removeUncleanedClones()).not.toThrow();
+
+		expect(await exists(first.tempDir)).toBe(true);
+		expect(await exists(second.tempDir)).toBe(false);
 	});
 
 	it("is hooked to the process's exit", async () => {

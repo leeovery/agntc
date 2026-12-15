@@ -1301,6 +1301,24 @@ describe("add command", () => {
 				expect(ui.rows()[1]).toMatchObject({ meta: ref });
 			});
 
+			it.each([
+				"v1",
+				"1.0",
+			])("reads @%s, holding no full version, as given from one clone", async (ref) => {
+				mockFetchRemoteTags.mockResolvedValue([
+					...FOLDER_TAGS,
+					ref,
+					`laravel/${ref}`,
+				]);
+
+				await runAdd(`owner/repo@${ref}`, { all: true }, ui);
+
+				expect(clonedRefs()).toEqual([ref]);
+				for (const key of ["go", "laravel", "nuxt"]) {
+					expect((await recorded(`owner/repo/${key}`))!.ref).toBe(ref);
+				}
+			});
+
 			it("reads a folder's own tag as given, every pick from its one clone", async () => {
 				await runAdd("owner/repo@laravel/v0.2.9", { all: true }, ui);
 
