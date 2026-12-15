@@ -7,6 +7,11 @@ import {
 	setGitEnvironment,
 } from "./git-environment.js";
 import { globalScope, projectScope, type Scope, scopeWhere } from "./scope.js";
+import {
+	type ExitingSignal,
+	type SignalHost,
+	signalExitCode,
+} from "./terminal/control.js";
 import { TerminalUi } from "./terminal/terminal-ui.js";
 import type { Header } from "./terminal/types.js";
 import {
@@ -51,6 +56,8 @@ export interface CommandIo {
 	/** Resolves once the text is flushed, so exiting straight after can't cut it short. */
 	write(text: string): Promise<void>;
 	exit(code: number): void;
+	/** The process's signals, which a machine run exits on through `exit`. */
+	signals: Pick<SignalHost, "on" | "off">;
 	/** The Ui a terminal run draws on, opening with `header`. */
 	terminalUi(header: Header): TerminalUi;
 	/** The environment under which a machine run's git calls never stop to ask. */
@@ -67,6 +74,7 @@ export const processIo: CommandIo = {
 			process.stdout.write(text, () => resolve());
 		}),
 	exit: (code) => process.exit(code),
+	signals: process,
 	terminalUi: (header) => new TerminalUi({ header }),
 	machineGitEnvironment: () => promptlessGitEnvironment(process.env),
 };
@@ -165,8 +173,43 @@ function machineUi(
 	return new MachineUi(name, scoped ? scope.name : undefined);
 }
 
-/** The command under git that never stops to ask, whatever fails a document. */
+/**
+ * The signals a machine run exits on. Nothing else listens for them there,
+ * and a signal no one listens for ends the process without its exit hooks,
+ * such as the one removing clones.
+ */
+const MACHINE_SIGNALS: readonly ExitingSignal[] = [
+	"SIGINT",
+	"SIGTERM",
+	"SIGHUP",
+];
+
+/**
+ * The command under git that never stops to ask, as one JSON document,
+ * whatever fails it; a signal meanwhile exits through `exit`, with the code a
+ * shell reports for it.
+ */
 async function runMachine(
+	ui: MachineUi,
+	start: (ui: Ui) => Promise<void>,
+	io: CommandIo,
+): Promise<ExitCode> {
+	const listeners = MACHINE_SIGNALS.map(
+		(signal) => [signal, () => io.exit(signalExitCode(signal))] as const,
+	);
+	for (const [signal, listener] of listeners) {
+		io.signals.on(signal, listener);
+	}
+	try {
+		return await documentRun(ui, start, io);
+	} finally {
+		for (const [signal, listener] of listeners) {
+			io.signals.off(signal, listener);
+		}
+	}
+}
+
+async function documentRun(
 	ui: MachineUi,
 	start: (ui: Ui) => Promise<void>,
 	io: CommandIo,

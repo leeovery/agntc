@@ -129,8 +129,8 @@ async function fetchVersions(
 
 /**
  * The tags of the item at `path`, newest first by version: its releasable's
- * alone, else the plain tags, then the tags with no version inside, last
- * listed first, as a repo without folder tags always offered them.
+ * with their history, else the plain tags, then the tags with no version
+ * inside, last listed first, as a repo without folder tags always offered them.
  */
 function versionsOf(listed: TagRef[], path: string): TagRef[] {
 	const versioned = newestFirst(itemTags(listed, path));

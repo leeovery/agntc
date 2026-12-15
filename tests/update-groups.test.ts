@@ -1009,13 +1009,21 @@ describe("one tag listing a run", () => {
 					latestOverall: null,
 				},
 			},
-			{ releasable: "go", target: { kind: "constrained-no-match" } },
+			{
+				releasable: "go",
+				target: {
+					kind: "constrained",
+					tag: "v0.2.8",
+					commit: SHA_CUR,
+					latestOverall: "go/v0.3.0",
+				},
+			},
 			{
 				releasable: "laravel",
 				target: {
 					kind: "tag",
 					tag: "v0.2.7",
-					newerTags: ["laravel/v0.2.9"],
+					newerTags: ["v0.2.8", "laravel/v0.2.9"],
 				},
 			},
 			{

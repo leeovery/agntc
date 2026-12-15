@@ -7,6 +7,7 @@ import {
 	holdings,
 	itemNames,
 	listedRow,
+	menuReadHead,
 	offerChoices,
 	packKind,
 	pickedDetail,
@@ -92,6 +93,21 @@ describe("sourceHead", () => {
 		);
 		expect(sourceHead("~/skills", { ref: null, commit: null }).meta).toBe(
 			"local",
+		);
+	});
+});
+
+describe("menuReadHead", () => {
+	it("names the source and the default branch's short commit the menu was read at", () => {
+		expect(menuReadHead("owner/repo", null, "a1b2c3d4e5f6")).toEqual({
+			subject: "owner/repo",
+			meta: "a1b2c3d",
+		});
+	});
+
+	it("names the tag the menu was read at, where it was read at one", () => {
+		expect(menuReadHead("owner/repo", "v0.2.8", "a1b2c3d4e5f6").meta).toBe(
+			"v0.2.8",
 		);
 	});
 });
@@ -443,6 +459,40 @@ describe("addedRow", () => {
 		expect(
 			addedRow(HEAD, "1 pack", [pack("p", counts)], [], ROOT, HOME).children,
 		).toEqual([{ name: "p", detail }]);
+	});
+
+	it("leads an installed item's detail with its own version, where it has one, and a failed one's with its reason alone", () => {
+		const version = {
+			ref: "laravel/v0.2.9",
+			commit: "abc",
+			constraint: "^0.2.9",
+		};
+		const row = addedRow(
+			HEAD,
+			"2 of 4 installed",
+			[
+				{ ...pack("laravel", { skills: 3 }), version },
+				{ ...installed("eloquent"), version: { ref: null, commit: "abc" } },
+				{ ...failed("go", "isn't at go in go/v0.3.0"), version },
+			],
+			[taken("eloquent", "taken from its pack")],
+			ROOT,
+			HOME,
+		);
+
+		expect(row.children).toEqual([
+			{
+				name: "laravel",
+				detail: "laravel/v0.2.9 ^0.2.9 · pack · 3 skills",
+				status: "done",
+			},
+			{
+				name: "eloquent",
+				detail: "HEAD · skill\ntaken from its pack",
+				status: "done",
+			},
+			{ name: "go", detail: "isn't at go in go/v0.3.0", status: "failed" },
+		]);
 	});
 
 	it("names each item and note by its folder, the folder it sits in aside where another the row shows shares the name", () => {

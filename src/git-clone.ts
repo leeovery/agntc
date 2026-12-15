@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { errorMessage } from "./errors.js";
@@ -16,6 +17,36 @@ export interface CloneResult {
 }
 
 const CLONE_TIMEOUT = 60_000;
+
+/**
+ * Every clone's folder not yet cleaned up. An interrupt exits the process
+ * from its signal handler, so no caller's `finally` runs: the exit hook
+ * removes what's left, synchronously, as an exit handler must.
+ */
+const uncleaned = new Set<string>();
+let exitHooked = false;
+
+function track(tempDir: string): void {
+	uncleaned.add(tempDir);
+	if (!exitHooked) {
+		exitHooked = true;
+		process.on("exit", removeUncleanedClones);
+	}
+}
+
+/**
+ * The exit hook: removes every clone's folder its caller didn't clean up. A
+ * removal that fails is passed over, so the rest go and the exit's code
+ * stands.
+ */
+export function removeUncleanedClones(): void {
+	for (const tempDir of uncleaned) {
+		try {
+			rmSync(tempDir, { recursive: true, force: true });
+		} catch {}
+	}
+	uncleaned.clear();
+}
 
 /**
  * One clone attempt, into an emptied `tempDir`: git refuses a folder a
@@ -46,6 +77,7 @@ function cloneError(err: unknown): Error {
 export async function cloneSource(parsed: ParsedSource): Promise<CloneResult> {
 	const url = resolveCloneUrl(parsed);
 	const tempDir = await mkdtemp(tmpdir() + "/agntc-");
+	track(tempDir);
 
 	const cloneArgs = ["clone", "--depth", "1"];
 	if (parsed.ref !== null) {
@@ -59,11 +91,12 @@ export async function cloneSource(parsed: ParsedSource): Promise<CloneResult> {
 			isFinalGitError,
 		);
 	} catch (err: unknown) {
-		await rm(tempDir, { recursive: true, force: true });
+		await cleanupTempDir(tempDir);
 		throw cloneError(err);
 	}
 }
 
 export async function cleanupTempDir(path: string): Promise<void> {
 	await rm(path, { recursive: true, force: true });
+	uncleaned.delete(path);
 }

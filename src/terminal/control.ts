@@ -1,3 +1,5 @@
+import { constants } from "node:os";
+
 /** The cursor and erase sequences the renderer writes. */
 export const HIDE_CURSOR = "\x1b[?25l";
 export const SHOW_CURSOR = "\x1b[?25h";
@@ -9,7 +11,15 @@ export const CLEAR_LINE = `\r${ERASE_LINE}`;
 export const ERASE_DOWN = "\x1b[J";
 
 /** What a run hears from its process: its exit, and the signals the run owns. */
-export type HostEvent = "exit" | "SIGINT" | "SIGTERM" | "SIGTSTP";
+export type HostEvent = "exit" | ExitingSignal | "SIGTSTP";
+
+/** The signals a run exits on. */
+export type ExitingSignal = "SIGINT" | "SIGTERM" | "SIGHUP";
+
+/** The code a shell reports for a process a signal ended: 128 and the signal's number. */
+export function signalExitCode(signal: ExitingSignal): number {
+	return 128 + constants.signals[signal];
+}
 
 /** The process a run's signals reach, which it exits and stops; tests pass their own. */
 export interface SignalHost {
@@ -23,7 +33,7 @@ export interface SignalHost {
 export interface SignalHandlers {
 	/** The process exiting under the run: the terminal put back, and nothing more. */
 	exit(): void;
-	/** A SIGINT or SIGTERM, after which the process exits. */
+	/** A SIGINT, SIGTERM or SIGHUP, after which the process exits. */
 	interrupt(): void;
 	/** A SIGTSTP. */
 	suspend(): void;
@@ -31,9 +41,10 @@ export interface SignalHandlers {
 
 /**
  * A run's hold on its process's signals, from `watch` to `unwatch`: the
- * process exiting goes to `exit`; a SIGINT or SIGTERM to `interrupt`, then
- * the watch ends and the process exits with the code a shell reports for
- * the signal (130, 143); a SIGTSTP to `suspend`.
+ * process exiting goes to `exit`; a SIGINT, SIGTERM or SIGHUP to
+ * `interrupt`, then the watch ends and the process exits with the code a
+ * shell reports for the signal (130, 143, 129), as only an exit through
+ * `exit` runs the process's exit hooks; a SIGTSTP to `suspend`.
  */
 export class RunSignals {
 	private readonly suspend: () => void;
@@ -44,19 +55,24 @@ export class RunSignals {
 		private readonly host: SignalHost,
 		handlers: SignalHandlers,
 	) {
-		const interrupted = (code: number) => () => {
-			try {
-				handlers.interrupt();
-			} finally {
-				this.unwatch();
-				host.exit(code);
-			}
-		};
+		const interrupted = (signal: ExitingSignal) =>
+			[
+				signal,
+				() => {
+					try {
+						handlers.interrupt();
+					} finally {
+						this.unwatch();
+						host.exit(signalExitCode(signal));
+					}
+				},
+			] as const;
 		this.suspend = () => handlers.suspend();
 		this.listeners = [
 			["exit", () => handlers.exit()],
-			["SIGINT", interrupted(130)],
-			["SIGTERM", interrupted(143)],
+			interrupted("SIGINT"),
+			interrupted("SIGTERM"),
+			interrupted("SIGHUP"),
 			["SIGTSTP", this.suspend],
 		];
 	}

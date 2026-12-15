@@ -1,4 +1,4 @@
-import { clean } from "semver";
+import { clean, compare, lt } from "semver";
 
 /** A tag as a list holds it: its name, or a ref naming it, as `TagRef` does. */
 export type Tagged = string | { tag: string };
@@ -62,15 +62,30 @@ export function releasableOf(
 }
 
 /**
- * The version tags of an item at `path`: its releasable's folder tags, else
- * the plain tags.
+ * The version tags of an item at `path`: its releasable's folder tags with
+ * the plain tags below its lowest folder version, its history from before it
+ * released on its own; else the plain tags.
  */
 export function itemTags<T extends Tagged>(
 	tags: readonly T[],
 	path: string,
 ): T[] {
 	const releasable = releasableOf(tags, path);
-	return tags.filter((tag) => readTag(nameOf(tag))?.folder === releasable);
+	const read = tags.map((tag) => ({ tag, reading: readTag(nameOf(tag)) }));
+	const released = read.flatMap(({ reading }) =>
+		reading !== null && reading.folder === releasable ? [reading.version] : [],
+	);
+	const lowest = releasable === null ? null : released.sort(compare)[0]!;
+	return read
+		.filter(
+			({ reading }) =>
+				reading !== null &&
+				(reading.folder === releasable ||
+					(reading.folder === null &&
+						lowest !== null &&
+						lt(reading.version, lowest))),
+		)
+		.map(({ tag }) => tag);
 }
 
 function nameOf(tag: Tagged): string {

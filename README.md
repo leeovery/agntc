@@ -162,6 +162,8 @@ laravel/
 
 `npx agntc@latest init pack` sets this up for you.
 
+Releases are git tags. A plain tag such as `v1.2.0` versions everything in the repo. To release one folder on its own, tag it `laravel/v1.2.0` from the repo root, as mint does. Installs from inside `laravel/` then follow its own tags, with the plain tags from before its first release as its history, and the rest of the repo keeps following the plain ones.
+
 ## Contributing
 
 `CLAUDE.md` explains how agntc works, and [.ledger/specs/built/v2.md](.ledger/specs/built/v2.md) the design behind it. Changes pass `npm test`, `npm run typecheck` and `npm run build`.

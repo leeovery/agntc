@@ -107,6 +107,7 @@ function fakeIo(terminal: boolean, cwd = CWD): FakeIo {
 		exit: (code) => {
 			io.exits.push(code);
 		},
+		signals: host,
 		terminalUi: (header) =>
 			new TerminalUi({
 				header,
@@ -293,6 +294,50 @@ describe("commandAction", () => {
 	});
 
 	describe("in machine mode", () => {
+		const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+		const listening = (host: FakeHost) =>
+			SIGNALS.map((signal) => host.listenerCount(signal));
+
+		it("listens for SIGINT, SIGTERM and SIGHUP for the run's length, and no longer", async () => {
+			const io = fakeIo(false);
+			let during: number[] = [];
+
+			await act(async () => {
+				during = listening(io.host);
+			}, io);
+
+			expect(during).toEqual([1, 1, 1]);
+			expect(listening(io.host)).toEqual([0, 0, 0]);
+		});
+
+		it("stops listening when the run fails", async () => {
+			const io = fakeIo(false);
+
+			await act(async () => {
+				throw new ExitSignal(1);
+			}, io);
+
+			expect(listening(io.host)).toEqual([0, 0, 0]);
+		});
+
+		it.each([
+			["SIGINT", 130],
+			["SIGTERM", 143],
+			["SIGHUP", 129],
+		] as const)("exits through the process's exit on a %s, with %i, so its exit hooks run", async (signal, code) => {
+			const io = fakeIo(false);
+
+			await act(async () => {
+				io.host.emit(signal);
+			}, io);
+
+			expect(io.exits[0]).toBe(code);
+		});
+
+		it("listens on the process itself", () => {
+			expect(processIo.signals).toBe(process);
+		});
+
 		it("is chosen by --json even at a terminal", async () => {
 			const io = fakeIo(true);
 			let mode: string | undefined;
