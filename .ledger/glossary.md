@@ -15,7 +15,8 @@ agntc's own words, one meaning each.
 - **Same source:** two sources naming the same repo, or the same local root (D617).
 - **Scope:** where a command works: the project, or with `-g` the user's home (D614).
 - **Constraint:** a semver range an entry updates within, such as `^1.2.3` (D178, D190).
-- **Version intent:** an entry's constraint, or its ref where it has none; with the clone URL, what groups entries in an update (D369).
+- **Releasable:** a folder of a repo released on its own, with tags `<folder>/v<version>`; an item reads the tags of the deepest one at or above it, else the repo's plain tags (D624, D625).
+- **Version intent:** an entry's constraint, or its ref where it has none; with the clone URL and releasable, what groups entries in an update (D369, D629).
 - **Nuke-and-reinstall:** how an update works: delete the entry's files, re-clone, re-copy (D34).
 - **Derive before delete:** every check an update makes runs before it removes anything (D285).
 - **Gone upstream:** an installed skill or pack no longer in its source (D621).
