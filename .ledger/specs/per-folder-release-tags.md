@@ -28,7 +28,7 @@ It builds on what stands: versions resolve with `semver` over cleaned tags, the 
 4. The **releasables** of a repo are the folders that have at least one folder tag.
 5. An item's path is its folder from the repo root, `""` for the root. An entry's is its `sourceSubpath`, else the path its key spells.
 6. An item's **releasable** is the deepest releasable equal to its path or holding it (`laravel` holds `laravel/skills/eloquent`). It has none where no releasable is at or above it.
-7. An item's **tags** are its releasable's folder tags, else the repo's plain tags. Everything that resolves, compares or lists versions for one item works over its tags alone: a bare add's newest version, a constraint's best match, the newer version outside a range, the newer tags told to a pin, change version's list, and the never-downgrade check.
+7. An item's **tags** are its releasable's folder tags plus the plain tags below its lowest folder version (its history from before it released on its own; D652), else the repo's plain tags. Everything that resolves, compares or lists versions for one item works over its tags alone: a bare add's newest version, a constraint's best match, the newer version outside a range, the newer tags told to a pin, change version's list, and the never-downgrade check.
 8. A pin's **newer tags** are those of its tags with a greater version than the pin's, oldest first by version, not by their place in `ls-remote`'s list. A plain pin whose folder has since gained tags is told of the folder's: a pin at `v0.2.8` under `laravel/` is told of `laravel/v0.2.9`. A pin with no version inside it (`v4`, `release-1.0`) is told, as before, of the tags after it in the remote's list, folder tags left out.
 
 ### Showing a tag
