@@ -23,6 +23,11 @@ vi.mock("../../src/git-clone.js", async (importOriginal) => ({
 	cloneSource: vi.fn(),
 }));
 
+vi.mock("../../src/git-utils.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../src/git-utils.js")>()),
+	fetchRemoteTagRefs: vi.fn(),
+}));
+
 vi.mock("../../src/update-check.js", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../src/update-check.js")>()),
 	checkForUpdate: vi.fn(),
@@ -33,6 +38,7 @@ vi.mock("../../src/update-check.js", async (importOriginal) => ({
 import { runUpdate } from "../../src/commands/update.js";
 import { ExitSignal } from "../../src/exit-signal.js";
 import { cloneSource } from "../../src/git-clone.js";
+import { fetchRemoteTagRefs } from "../../src/git-utils.js";
 import { type ManifestEntry, readManifest } from "../../src/manifest.js";
 import { agntcCommand, projectScope } from "../../src/scope.js";
 import { repoFromKey } from "../../src/source-parser.js";
@@ -961,25 +967,20 @@ describe("a repo releasing each folder on its own", () => {
 			},
 			{ kind: "check-failed", reason: "resolved from the listing" },
 		);
+		const tags = [
+			...OLD_TAGS.map((tag) => ({ tag, sha: OLD })),
+			{ tag: "laravel/v0.2.9", sha: NEW },
+			{ tag: "go/v0.3.0", sha: NEW },
+		];
 		vi.mocked(listTagsOnce).mockResolvedValue(
-			new Map([
-				[
-					`https://github.com/${SOURCE}.git`,
-					{
-						ok: true,
-						tags: [
-							...OLD_TAGS.map((tag) => ({ tag, sha: OLD })),
-							{ tag: "laravel/v0.2.9", sha: NEW },
-							{ tag: "go/v0.3.0", sha: NEW },
-						],
-					},
-				],
-			]),
+			new Map([[`https://github.com/${SOURCE}.git`, { ok: true, tags }]]),
 		);
+		vi.mocked(fetchRemoteTagRefs).mockResolvedValue(tags);
 		const actual = await vi.importActual<
 			typeof import("../../src/update-check.js")
 		>("../../src/update-check.js");
 		vi.mocked(resolveGroupTarget).mockImplementation(actual.resolveGroupTarget);
+		vi.mocked(checkForUpdate).mockImplementation(actual.checkForUpdate);
 		await installed(installs);
 	}
 
@@ -1004,8 +1005,8 @@ describe("a repo releasing each folder on its own", () => {
 	});
 
 	// The loose skill reads laravel's tags, so it groups with the laravel
-	// pack, which takes it over as it lands. go's own tags hold none in
-	// ^0.2.8, as its first release is 0.3.0.
+	// pack, which takes it over as it lands. go's first release is 0.3.0, so
+	// ^0.2.8 meets only its history, the plain tags below it.
 	it("moves laravel's installs to its own tag, and leaves the others on theirs", async () => {
 		await releasedByFolder();
 
@@ -1017,9 +1018,55 @@ describe("a repo releasing each folder on its own", () => {
 			"   └─ eloquent                                is now part of the pack",
 			"                                              leeovery/agentic-skills/laravel",
 			" ○ leeovery/agentic-skills           ^0.2.8   up to date",
-			" ! leeovery/agentic-skills/go        ^0.2.8   no tags satisfy ^0.2.8",
-			...close("2 updated  ·  1 up to date  ·  1 not checked"),
+			" ○ leeovery/agentic-skills/go        ^0.2.8   up to date",
+			"",
+			" Next",
+			"   leeovery/agentic-skills/go — newer version outside the constraint: v0.2.8 → go/v0.3.0 available.",
+			"   To upgrade:",
+			"     npx agntc add leeovery/agentic-skills/go --pack",
+			...close("2 updated  ·  2 up to date"),
 		]);
+	});
+
+	it("keeps an install its folder's first tag jumps past up to date over its history, under its key", async () => {
+		await releasedByFolder();
+
+		expect(await drawn({ key: `${SOURCE}/go` })).toEqual([
+			HEADER,
+			"",
+			" ○ leeovery/agentic-skills   ^0.2.8   up to date",
+			"   └─ go",
+			"",
+			" Next",
+			"   leeovery/agentic-skills/go — newer version outside the constraint: v0.2.8 → go/v0.3.0 available.",
+			"   To upgrade:",
+			"     npx agntc add leeovery/agentic-skills/go --pack",
+			...close("1 up to date"),
+		]);
+	});
+
+	it("tells a pin in a folder's history of the history after it and the folder's tags", async () => {
+		await releasedByFolder({
+			[`${SOURCE}/go`]: entry(SOURCE, {
+				ref: "v0.2.7",
+				type: "pack",
+				files: skillFiles("goroutines"),
+			}),
+		});
+		const ui = new MachineUi("update", "project");
+
+		await runUpdate(undefined, {}, ui, projectScope(projectDir));
+
+		expect(ui.document(0)).toMatchObject({
+			items: [
+				{
+					key: `${SOURCE}/go`,
+					status: "newer-tags",
+					ref: "v0.2.7",
+					newerTags: ["v0.2.8", "go/v0.3.0"],
+				},
+			],
+		});
 	});
 
 	it("moves a skill taken loose from laravel's folder to laravel's tag", async () => {
@@ -1078,11 +1125,12 @@ describe("a repo releasing each folder on its own", () => {
 				},
 				{
 					key: `${SOURCE}/go`,
-					status: "constrained-no-match",
+					status: "up-to-date",
 					type: "pack",
 					ref: "v0.2.8",
 					commit: OLD,
 					constraint: "^0.2.8",
+					latestOutsideConstraint: "go/v0.3.0",
 				},
 				{
 					key: `${SOURCE}/eloquent`,

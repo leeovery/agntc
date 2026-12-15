@@ -793,6 +793,33 @@ describe("add command", () => {
 				});
 			});
 
+			describe("a folder whose first tag jumps past its history", () => {
+				beforeEach(async () => {
+					await upstream({ "go/skills/gin/SKILL.md": "" });
+				});
+
+				it("resolves a constraint its history meets", async () => {
+					await runAdd("owner/repo/go@^0.2.8", { pack: true }, ui);
+
+					expect(mockCloneSource).toHaveBeenCalledWith(
+						expect.objectContaining({ ref: "v0.2.8" }),
+					);
+					expect(await recorded("owner/repo/go")).toMatchObject({
+						ref: "v0.2.8",
+						constraint: "^0.2.8",
+					});
+				});
+
+				it("resolves a bare add to its own newest tag", async () => {
+					await runAdd("owner/repo/go", { pack: true }, ui);
+
+					expect(await recorded("owner/repo/go")).toMatchObject({
+						ref: "go/v0.3.0",
+						constraint: "^0.3.0",
+					});
+				});
+			});
+
 			it("refuses a constraint none of the folder's tags satisfies", async () => {
 				const code = await exitCode(runAdd("owner/repo/laravel@^0.3", {}, ui));
 
@@ -1005,22 +1032,42 @@ describe("add command", () => {
 		});
 
 		it("fails a pick no tag of its own satisfies, with the constraint's sentence, and installs the rest", async () => {
-			const code = await exitCode(runAdd("owner/repo@^0.2", { all: true }, ui));
+			mockFetchRemoteTags.mockResolvedValue([
+				"v1.0.0",
+				"laravel/v1.0.1",
+				"go/v0.3.0",
+			]);
+
+			const code = await exitCode(runAdd("owner/repo@^1.0", { all: true }, ui));
 
 			expect(code).toBe(1);
-			expect(clonedRefs()).toEqual([null, "laravel/v0.2.9", "v0.2.8"]);
+			expect(clonedRefs()).toEqual([null, "laravel/v1.0.1", "v1.0.0"]);
 			expect(await recorded("owner/repo/go")).toBeUndefined();
 			expect(await recorded("owner/repo/laravel")).toMatchObject({
-				ref: "laravel/v0.2.9",
-				constraint: "^0.2",
+				ref: "laravel/v1.0.1",
+				constraint: "^1.0",
 			});
 			expect(await recorded("owner/repo/nuxt")).toMatchObject({
-				ref: "v0.2.8",
-				constraint: "^0.2",
+				ref: "v1.0.0",
+				constraint: "^1.0",
 			});
 			expect(ui.rows()[0]!.children![0]).toMatchObject({
 				name: "go",
-				detail: "No tags satisfy constraint ^0.2 for owner/repo/go",
+				detail: "No tags satisfy constraint ^1.0 for owner/repo/go",
+			});
+		});
+
+		it("resolves a pick's constraint over its folder's history", async () => {
+			await runAdd("owner/repo@^0.2", { all: true }, ui);
+
+			expect(clonedRefs()).toEqual([null, "v0.2.8", "laravel/v0.2.9"]);
+			expect(await recorded("owner/repo/go")).toMatchObject({
+				ref: "v0.2.8",
+				constraint: "^0.2",
+			});
+			expect(await recorded("owner/repo/laravel")).toMatchObject({
+				ref: "laravel/v0.2.9",
+				constraint: "^0.2",
 			});
 		});
 
@@ -1117,7 +1164,7 @@ describe("add command", () => {
 
 		it.each([
 			["an install", "owner/repo", null],
-			["a failing run", "owner/repo@^0.2", 1],
+			["a failing run", "owner/repo@~0.2.9", 1],
 		])("removes every clone when %s ends", async (_, source, code) => {
 			expect(await exitCode(runAdd(source, { all: true }, ui))).toBe(code);
 

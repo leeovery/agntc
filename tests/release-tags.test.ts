@@ -109,24 +109,68 @@ describe("releasableOf", () => {
 });
 
 describe("itemTags", () => {
-	it("is the releasable's folder tags for a path under one", () => {
-		expect(itemTags(NESTED, "apps/web/x")).toEqual(["apps/web/v2.0.0"]);
+	it("is the releasable's folder tags and the plain tags below them for a path under one", () => {
+		expect(itemTags(NESTED, "apps/web/x")).toEqual([
+			"v0.1.0",
+			"apps/web/v2.0.0",
+		]);
 		expect(itemTags(NESTED, "apps/other")).toEqual([
+			"v0.1.0",
 			"apps/v1.0.0",
 			"apps/v1.1.0",
 		]);
-		expect(itemTags(NESTED, "apps")).toEqual(["apps/v1.0.0", "apps/v1.1.0"]);
+		expect(itemTags(NESTED, "apps")).toEqual([
+			"v0.1.0",
+			"apps/v1.0.0",
+			"apps/v1.1.0",
+		]);
+	});
+
+	it("takes as history no other folder's tags, its parent's included", () => {
+		expect(itemTags(NESTED, "apps/web")).not.toContain("apps/v1.0.0");
+	});
+
+	it("takes as history the plain tags below the lowest folder version, by version", () => {
+		const tags = [
+			"v0.2.10",
+			"v0.2.4",
+			"v0.2.8",
+			"0.2.8",
+			"go/v0.3.1",
+			"go/v0.3.0",
+			"laravel/v0.2.9",
+		];
+		expect(itemTags(tags, "go")).toEqual([
+			"v0.2.10",
+			"v0.2.4",
+			"v0.2.8",
+			"0.2.8",
+			"go/v0.3.1",
+			"go/v0.3.0",
+		]);
+	});
+
+	it("never takes a plain tag at or above the lowest folder version", () => {
+		const tags = ["v0.2.8", "v0.2.9", "laravel/v0.2.9", "v0.3.0"];
+		expect(itemTags(tags, "laravel")).toEqual(["v0.2.8", "laravel/v0.2.9"]);
+		const apart = ["v4.2.0", "v5.0.0", "tools/v0.3.0", "v0.1.0"];
+		expect(itemTags(apart, "tools/x")).toEqual(["tools/v0.3.0", "v0.1.0"]);
 	});
 
 	it("is the plain tags at the root and under no releasable", () => {
 		expect(itemTags(NESTED, "")).toEqual(["v0.1.0"]);
 		expect(itemTags(NESTED, "docs")).toEqual(["v0.1.0"]);
+		const tags = ["v0.2.8", "laravel/v0.2.9", "v0.3.0", "0.3.0"];
+		expect(itemTags(tags, "nuxt")).toEqual(["v0.2.8", "v0.3.0", "0.3.0"]);
 	});
 
 	it("never holds a tag with no version inside", () => {
 		expect(itemTags(["main", "laravel/0.2.9", "v1.0.0"], "")).toEqual([
 			"v1.0.0",
 		]);
+		expect(
+			itemTags(["main", "v0.1.0", "release-1.0", "go/v0.3.0"], "go"),
+		).toEqual(["v0.1.0", "go/v0.3.0"]);
 	});
 
 	it("narrows refs carrying a tag, keeping each ref whole", () => {
@@ -134,10 +178,20 @@ describe("itemTags", () => {
 			{ tag: "v0.2.8", sha: "a" },
 			{ tag: "laravel/v0.2.9", sha: "b" },
 			{ tag: "go/v0.3.0", sha: "c" },
+			{ tag: "v0.2.9", sha: "d" },
 		];
 		expect(itemTags(refs, "laravel")).toEqual([
+			{ tag: "v0.2.8", sha: "a" },
 			{ tag: "laravel/v0.2.9", sha: "b" },
 		]);
-		expect(itemTags(refs, "nuxt")).toEqual([{ tag: "v0.2.8", sha: "a" }]);
+		expect(itemTags(refs, "go")).toEqual([
+			{ tag: "v0.2.8", sha: "a" },
+			{ tag: "go/v0.3.0", sha: "c" },
+			{ tag: "v0.2.9", sha: "d" },
+		]);
+		expect(itemTags(refs, "nuxt")).toEqual([
+			{ tag: "v0.2.8", sha: "a" },
+			{ tag: "v0.2.9", sha: "d" },
+		]);
 	});
 });

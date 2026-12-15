@@ -219,12 +219,26 @@ describe("resolution over an item's tags", () => {
 		]);
 	});
 
-	it("keys a releasable's folder tags by the version inside each", () => {
+	it("keys a releasable's folder tags and its history by the version inside each", () => {
 		expect(normalizeTags(NESTED, "apps/other")).toEqual(
 			new Map([
+				["0.1.0", "v0.1.0"],
 				["1.0.0", "apps/v1.0.0"],
 				["1.1.0", "apps/v1.1.0"],
 			]),
+		);
+	});
+
+	it("keeps the v form of two history tags holding one version, as the plain reading does", () => {
+		const tags = ["0.2.8", "v0.2.8", "go/v0.3.0"];
+		expect(normalizeTags(tags, "go")).toEqual(
+			new Map([
+				["0.2.8", "v0.2.8"],
+				["0.3.0", "go/v0.3.0"],
+			]),
+		);
+		expect(normalizeTags(tags, "go").get("0.2.8")).toBe(
+			normalizeTags(tags).get("0.2.8"),
 		);
 	});
 
@@ -238,7 +252,7 @@ describe("resolution over an item's tags", () => {
 		expect(resolveVersion("*", NESTED, path)?.tag).toBe(tag);
 	});
 
-	it("matches a constraint among the item's folder tags", () => {
+	it("matches a constraint among the item's folder tags and its history", () => {
 		expect(resolveVersion("^0.2.8", AGENTIC, "laravel")).toEqual({
 			tag: "laravel/v0.2.9",
 			version: "0.2.9",
@@ -246,7 +260,15 @@ describe("resolution over an item's tags", () => {
 		expect(
 			resolveVersion("^0.2.8", AGENTIC, "laravel/skills/eloquent"),
 		).toEqual({ tag: "laravel/v0.2.9", version: "0.2.9" });
-		expect(resolveVersion("^0.2.8", AGENTIC, "go")).toBeNull();
+		expect(resolveVersion("^0.2.8", AGENTIC, "go")).toEqual({
+			tag: "v0.2.8",
+			version: "0.2.8",
+		});
+		expect(resolveVersion("^0.3.0", AGENTIC, "go")).toEqual({
+			tag: "go/v0.3.0",
+			version: "0.3.0",
+		});
+		expect(resolveVersion("^0.2.9", AGENTIC, "go")).toBeNull();
 		expect(resolveVersion("^0.2.8", AGENTIC, "nuxt")).toEqual({
 			tag: "v0.2.8",
 			version: "0.2.8",
@@ -264,6 +286,20 @@ describe("newerTags", () => {
 	it("tells a plain pin whose folder has since gained tags of the folder's", () => {
 		expect(newerTags(AGENTIC, "v0.2.8", "laravel")).toEqual(["laravel/v0.2.9"]);
 		expect(newerTags(AGENTIC, "v0.2.8", "go")).toEqual(["go/v0.3.0"]);
+	});
+
+	it("tells a pin in a folder's history of the history after it and the folder's tags", () => {
+		expect(newerTags(AGENTIC, "v0.2.7", "go")).toEqual(["v0.2.8", "go/v0.3.0"]);
+		expect(newerTags(AGENTIC, "v0.2.7", "laravel")).toEqual([
+			"v0.2.8",
+			"laravel/v0.2.9",
+		]);
+	});
+
+	it("never tells a folder's pin of a plain tag at or above its lowest folder version", () => {
+		expect(
+			newerTags(["v0.2.8", "laravel/v0.2.9", "v0.3.0"], "v0.2.8", "laravel"),
+		).toEqual(["laravel/v0.2.9"]);
 	});
 
 	it("tells a folder pin of its folder's newer tags", () => {

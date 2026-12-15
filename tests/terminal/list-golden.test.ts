@@ -382,6 +382,11 @@ describe("a list session", () => {
 			" ? Select a skill or pack to manage",
 		]);
 		await session.answer(DASHBOARD, KEY.down, KEY.down, KEY.enter);
+		expect((await session.asking("Action")).slice(-3)).toEqual([
+			" ▌ Change version",
+			"   Remove",
+			"   Back",
+		]);
 		await session.answer("Action", KEY.enter);
 		expect((await session.asking("Select a version")).slice(2)).toEqual([
 			" ✓ leeovery/agentic-skills   ^0.2.4   v0.2.4 → v0.2.5",
@@ -596,17 +601,17 @@ describe("a list of a repo releasing each folder on its own", () => {
 			"   leeovery/agentic-skills",
 			" ▌   laravel    pack    v0.2.8 ^0.2.8   ↑ laravel/v0.2.10",
 			"     nuxt       pack    v0.2.8 ^0.2.8   ✓ up to date",
-			"     go         pack    v0.2.8 ^0.2.8   ✗ no matching version",
+			"     go         pack    v0.2.8 ^0.2.8   ✓ up to date",
 			"     eloquent   skill   v0.2.8 ^0.2.8   ↑ laravel/v0.2.10",
 			"",
-			" ↑↓ move   ⏎ manage   esc done                                          2 updates · 1 with no match",
+			" ↑↓ move   ⏎ manage   esc done                                                            2 updates",
 		]);
 
 		await session.answer(DASHBOARD, KEY.escape);
 		await session.ended;
 	});
 
-	it("offers change version its folder's tags alone, newest first by version", async () => {
+	it("offers change version its folder's tags and its history, newest first by version", async () => {
 		await releasedByFolder();
 		const session = new Session();
 		await session.answer(DASHBOARD, KEY.enter);
@@ -624,6 +629,46 @@ describe("a list of a repo releasing each folder on its own", () => {
 			" ? Select a version                                                   ↑↓ move   ⏎ choose   esc back",
 			" ▌ laravel/v0.2.10",
 			"   laravel/v0.2.9",
+			"   v0.2.8            current",
+			"   v0.2.7",
+			"   v0.2.6",
+			"   v0.2.5",
+			"   v0.2.4",
+		]);
+
+		await session.answer("Select a version", KEY.escape);
+		await session.answer("Action", KEY.escape);
+		await session.answer(DASHBOARD, KEY.escape);
+		await session.ended;
+	});
+
+	it("shows an install its folder's first tag jumps past up to date over its history, the folder's tag outside its range", async () => {
+		await releasedByFolder();
+		const session = new Session();
+		await session.answer(DASHBOARD, KEY.down, KEY.down, KEY.enter);
+		expect((await session.asking("Action")).slice(-3)).toEqual([
+			" ▌ Change version",
+			"   Remove",
+			"   Back",
+		]);
+		await session.answer("Action", KEY.enter);
+
+		expect((await session.asking("Select a version")).slice(2)).toEqual([
+			" ● leeovery/agentic-skills/go   pack",
+			"   version     v0.2.8",
+			"   constraint  ^0.2.8 (go/v0.3.0 available outside constraint)",
+			"   commit      aaaaaaa",
+			"   installed   2026-10-01",
+			"   installs    1 skill",
+			"   status      up to date",
+			"",
+			" ? Select a version                                                   ↑↓ move   ⏎ choose   esc back",
+			" ▌ go/v0.3.0",
+			"   v0.2.8      current",
+			"   v0.2.7",
+			"   v0.2.6",
+			"   v0.2.5",
+			"   v0.2.4",
 		]);
 
 		await session.answer("Select a version", KEY.escape);

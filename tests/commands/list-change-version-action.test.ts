@@ -275,7 +275,7 @@ describe("executeChangeVersionAction", () => {
 			});
 		});
 
-		it("offers the versions of the entry's folder's own tags alone, newest first by version", async () => {
+		it("offers the versions of the entry's folder's own tags and its history, newest first by version", async () => {
 			mockFetchTagRefs.mockResolvedValue(
 				tagsAt(
 					"v0.2.8",
@@ -307,6 +307,10 @@ describe("executeChangeVersionAction", () => {
 					value: { tag: "laravel/v0.2.9", sha: "laravel/v0.2.9-sha" },
 					label: "laravel/v0.2.9",
 					hint: "current",
+				},
+				{
+					value: { tag: "v0.2.8", sha: "v0.2.8-sha" },
+					label: "v0.2.8",
 				},
 			]);
 		});
