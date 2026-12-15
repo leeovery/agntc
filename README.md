@@ -86,7 +86,7 @@ npx agntc@latest add <source> [--skill <names...> | --pack | --all] [--list] [--
 | `--list` | Show what's there without installing anything |
 | `--overwrite` | Replace files in the way without asking |
 
-The source can be GitHub shorthand (`owner/repo`), a folder inside it (`owner/repo/skills/go`), any HTTPS or SSH git URL, a tree URL, or a local folder. Add a version to choose what to track:
+The source can be GitHub shorthand (`owner/repo`), a folder inside it (`owner/repo/skills/go`), any HTTPS or SSH git URL, a tree URL, or a local folder. Name a repo in a GitLab subgroup by its clone URL, ending `.git`: `https://gitlab.com/group/sub/repo.git/laravel`. Add a version to choose what to track:
 
 ```bash
 npx agntc@latest add owner/repo           # the latest release, and updates within ^x.y.z

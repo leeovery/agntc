@@ -86,14 +86,39 @@ const CREDENTIAL_FAILURES = [
 	"could not read Password",
 ];
 
+function isCredentialFailure(stderr: string): boolean {
+	return CREDENTIAL_FAILURES.some((pattern) => stderr.includes(pattern));
+}
+
 /**
  * A git failure no retry can mend: a credential failure, which would prompt
  * again at a terminal, or a timeout, which would wait out the timeout again.
  */
 export function isFinalGitError(err: unknown): boolean {
 	const { stderr = "", timedOut = false } = (err ?? {}) as Partial<GitError>;
+	return timedOut || isCredentialFailure(stderr);
+}
+
+// What git and the hosts write where a remote has no repo at a URL. A bare
+// "not found" is left out: git says it of a branch or tag the repo lacks.
+const REPO_NOT_FOUND = [
+	/repository '[^']*' not found/i,
+	/repository not found/i,
+	/the project you were looking for could not be found/i,
+	/does not appear to be a git repository/i,
+	/and the repository exists/i,
+];
+
+/**
+ * A git failure that may mean the remote has no repo at the URL. GitLab
+ * answers HTTPS for a repo it can't show with a credential challenge, so a
+ * credential failure counts as one.
+ */
+export function isRepoNotFound(err: unknown): boolean {
+	const { stderr = "" } = (err ?? {}) as Partial<GitError>;
 	return (
-		timedOut || CREDENTIAL_FAILURES.some((pattern) => stderr.includes(pattern))
+		REPO_NOT_FOUND.some((pattern) => pattern.test(stderr)) ||
+		isCredentialFailure(stderr)
 	);
 }
 

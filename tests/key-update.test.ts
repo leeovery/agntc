@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localSubject, mayTakeOver } from "../src/key-update.js";
+import { keyHead, localSubject, mayTakeOver } from "../src/key-update.js";
 import type { Manifest, ManifestEntry } from "../src/manifest.js";
 
 function remote(
@@ -29,6 +29,20 @@ function local(root: string, type: "skill" | "pack"): ManifestEntry {
 		localRoot: root,
 	};
 }
+
+describe("keyHead", () => {
+	it("heads a subgroup repo's entry with its whole repo path and its intent", () => {
+		const entry = remote("group/sub/repo", "pack", {
+			cloneUrl: "https://gitlab.com/group/sub/repo.git",
+			ref: "v1.0.0",
+			constraint: "^1.0.0",
+		});
+
+		expect(
+			keyHead({ key: "group/sub/repo/laravel", entry }, "/home/me"),
+		).toMatchObject({ subject: "group/sub/repo" });
+	});
+});
 
 describe("mayTakeOver", () => {
 	it("names the loose skills from a pack's own source, not its packs, other sources' skills or the members", () => {

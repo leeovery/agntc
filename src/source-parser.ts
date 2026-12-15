@@ -14,6 +14,12 @@ interface RemoteSource {
 	cloneUrl: string;
 	/** Repo-relative folder the discovery walk starts at; absent for the root. */
 	startPath?: string;
+	/**
+	 * Set for a URL whose repo was taken as its first two segments though more
+	 * followed, with no `.git` or `/-/` to say where it ends: the form a repo in
+	 * a subgroup can't be named by.
+	 */
+	unmarked?: true;
 }
 
 interface GitHubShorthandSource extends RemoteSource {
@@ -148,14 +154,13 @@ function parseTreeUrl(input: string): TreeUrlSource {
 		.slice(treeIndex + "/tree/".length)
 		.replace(/\/+$/, "");
 
-	const ownerRepoSegments = ownerRepoPath.split("/").filter((s) => s !== "");
-	if (ownerRepoSegments.length < 2) {
+	const repoPath = splitRepoPath(ownerRepoPath);
+	if (repoPath === null) {
 		throw new Error(
 			`invalid tree URL: expected owner/repo before /tree/, got "${ownerRepoPath}"`,
 		);
 	}
-	const owner = ownerRepoSegments[0]!;
-	const repo = ownerRepoSegments[1]!;
+	const { owner, repo, unmarked } = repoPath;
 
 	const afterTreeSegments = afterTree.split("/").filter((s) => s !== "");
 
@@ -176,6 +181,7 @@ function parseTreeUrl(input: string): TreeUrlSource {
 		manifestKey: `${owner}/${repo}`,
 		cloneUrl: `https://${host}/${owner}/${repo}.git`,
 		startPath: afterTreeSegments.slice(1).join("/"),
+		...(unmarked ? { unmarked } : {}),
 	};
 }
 
@@ -256,23 +262,54 @@ function parseHttpsUrl(input: string): HttpsUrlSource {
 	};
 }
 
+interface RepoPath {
+	owner: string;
+	repo: string;
+	startPath?: string;
+	unmarked?: true;
+}
+
 /**
- * A URL's `owner/repo[.git][/path]`: the first two segments name the repo and
- * the rest is the repo-relative start path, as in `owner/repo/path` shorthand.
- * Null when the owner or repo is missing.
+ * A URL's path as its repo and the start path in it. The repo ends at the
+ * first segment ending `.git`, or before GitLab's `-` separator, whichever
+ * comes first; with neither, it is the first two segments, as in
+ * `owner/repo/path` shorthand. Its last segment is the repo, those before it
+ * (a GitLab group and its subgroups) the owner. Null when either is missing.
  */
-function splitRepoPath(
-	pathPart: string,
-): { owner: string; repo: string; startPath?: string } | null {
-	const [owner, rawRepo = "", ...rest] = pathPart
-		.split("/")
-		.filter((s) => s !== "");
-	const repo = rawRepo.replace(/\.git$/, "");
-	if (owner === undefined || repo === "") {
+function splitRepoPath(pathPart: string): RepoPath | null {
+	const segments = pathPart.split("/").filter((s) => s !== "");
+	const { repoEnd, pathStart, marked } = repoBounds(segments);
+	const names = segments.slice(0, repoEnd);
+	const repo = (names.pop() ?? "").replace(/\.git$/, "");
+	if (names.length === 0 || repo === "") {
 		return null;
 	}
-	const startPath = rest.join("/");
-	return { owner, repo, ...(startPath !== "" ? { startPath } : {}) };
+	const startPath = segments.slice(pathStart).join("/");
+	return {
+		owner: names.join("/"),
+		repo,
+		...(startPath !== "" ? { startPath } : {}),
+		...(!marked && segments.length > 2 ? { unmarked: true } : {}),
+	};
+}
+
+/** A URL path segment that ends the repo: one ending `.git`, or GitLab's `-`. */
+function isRepoMarker(segment: string): boolean {
+	return segment === "-" || segment.endsWith(".git");
+}
+
+/** Where a URL path's repo segments end, and its start path's begin. */
+function repoBounds(segments: string[]): {
+	repoEnd: number;
+	pathStart: number;
+	marked: boolean;
+} {
+	const marker = segments.findIndex(isRepoMarker);
+	if (marker === -1) {
+		return { repoEnd: 2, pathStart: 2, marked: false };
+	}
+	const repoEnd = segments[marker] === "-" ? marker : marker + 1;
+	return { repoEnd, pathStart: marker + 1, marked: true };
 }
 
 function extractRef(input: string): { urlPart: string; ref: string | null } {
@@ -354,9 +391,10 @@ export function buildParsedSourceFromKey(
 	ref: string | null,
 	cloneUrl: string | null,
 ): ParsedSource {
-	const parts = key.split("/");
-	const owner = parts[0]!;
-	const repo = parts[1]!;
+	const repoPath = repoFromKey(key, cloneUrl);
+	const slash = repoPath.lastIndexOf("/");
+	const owner = repoPath.slice(0, slash);
+	const repo = repoPath.slice(slash + 1);
 
 	if (cloneUrl !== null) {
 		return {
@@ -365,7 +403,7 @@ export function buildParsedSourceFromKey(
 			repo,
 			ref,
 			constraint: null,
-			manifestKey: `${owner}/${repo}`,
+			manifestKey: repoPath,
 			cloneUrl,
 		};
 	}
@@ -376,19 +414,48 @@ export function buildParsedSourceFromKey(
 		repo,
 		ref,
 		constraint: null,
-		manifestKey: `${owner}/${repo}`,
-		cloneUrl: `https://github.com/${owner}/${repo}.git`,
+		manifestKey: repoPath,
+		cloneUrl: `https://github.com/${repoPath}.git`,
 	};
 }
 
 /**
- * The bare `owner/repo` a manifest key installs from — its first two segments.
- * A key is `owner/repo` for a standalone entry or `owner/repo/<member>` for an
- * entry from a multi-item repo; the repo is the first two segments either way, so any
- * `/<member>` suffix is stripped. The single home of this key→repo transform.
+ * The repo a remote manifest key installs from: as many of its leading
+ * segments as its clone URL's path has, so `group/sub/repo/<item>` from a
+ * GitLab subgroup is `group/sub/repo`. With no clone URL recorded the entry is
+ * GitHub's, from before they were, and its repo is the first two segments.
  */
-export function repoFromKey(key: string): string {
-	return key.split("/").slice(0, 2).join("/");
+export function repoFromKey(key: string, cloneUrl: string | null): string {
+	return key.split("/").slice(0, repoLength(cloneUrl)).join("/");
+}
+
+/** How many segments name a key's repo: its clone URL's path's, else GitHub's two. */
+function repoLength(cloneUrl: string | null): number {
+	const path = cloneUrl === null ? undefined : splitCloneUrl(cloneUrl)?.path;
+	return path === undefined || path === "" ? 2 : path.split("/").length;
+}
+
+const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
+
+/**
+ * A clone URL's host, as written, and its repo path without `.git`: the path
+ * after `https://host/`, or after `git@host:` for an SSH clone. Null for a URL
+ * without a host.
+ */
+export function splitCloneUrl(
+	cloneUrl: string,
+): { host: string; path: string } | null {
+	const scheme = URL_SCHEME.exec(cloneUrl)?.[0];
+	const rest = cloneUrl.slice(scheme?.length ?? 0);
+	const hostEnd = rest.indexOf(scheme === undefined ? ":" : "/");
+	if (hostEnd === -1) {
+		return null;
+	}
+	const path = rest
+		.slice(hostEnd + 1)
+		.replace(/^\/+|\/+$/g, "")
+		.replace(/\.git$/, "");
+	return { host: rest.slice(0, hostEnd), path };
 }
 
 /**
@@ -412,13 +479,7 @@ export function deriveCloneUrlFromKey(
 	key: string,
 	cloneUrl: string | null,
 ): string {
-	if (cloneUrl !== null) {
-		return cloneUrl;
-	}
-	const parts = key.split("/");
-	const owner = parts[0]!;
-	const repo = parts[1]!;
-	return `https://github.com/${owner}/${repo}.git`;
+	return cloneUrl ?? `https://github.com/${repoFromKey(key, null)}.git`;
 }
 
 /**
@@ -432,28 +493,33 @@ export function localSourceRoot(
 	return sourceSubpath ? dirname(key) : key;
 }
 
-/** The repo-relative path a key spells after `owner/repo`; empty for the repo itself. */
-export function keySubpath(key: string): string {
-	return key.split("/").slice(2).join("/");
+/** The repo-relative path a remote key spells after its repo ({@link repoFromKey}); empty for the repo itself. */
+export function keySubpath(key: string, cloneUrl: string | null): string {
+	return key.split("/").slice(repoLength(cloneUrl)).join("/");
 }
 
 /** Where an entry's item sits in its repo: its recorded path, else the path its key spells. */
 export function entryItemPath(
 	key: string,
-	entry: Pick<ManifestEntry, "sourceSubpath">,
+	entry: Pick<ManifestEntry, "sourceSubpath" | "cloneUrl">,
 ): string {
-	return entry.sourceSubpath || keySubpath(key);
+	return entry.sourceSubpath || keySubpath(key, entry.cloneUrl);
 }
 
 /**
  * The source `add` takes to reach a remote key's repo again: `owner/repo`
  * shorthand for GitHub over HTTPS (or no recorded clone URL), else the clone
- * URL without `.git`, which takes a path and version as shorthand does.
+ * URL, which takes a path and version as shorthand does. A two-segment repo's
+ * drops its `.git`; a repo of more, in a GitLab subgroup, keeps it, as only
+ * the `.git` says where such a repo ends.
  */
 export function addSourceFor(key: string, cloneUrl: string | null): string {
-	const repo = repoFromKey(key);
+	const repo = repoFromKey(key, cloneUrl);
 	const url = cloneUrl?.replace(/\.git$/, "");
-	return url === undefined || url === `https://github.com/${repo}` ? repo : url;
+	if (url === undefined || url === `https://github.com/${repo}`) {
+		return repo;
+	}
+	return repoLength(cloneUrl) > 2 ? `${url}.git` : url;
 }
 
 /** `source[/path][@version]`, the form `add` reads a start path and version in. */
@@ -462,8 +528,20 @@ export function locateSource(
 	path: string,
 	version?: string,
 ): string {
-	const located = path === "" ? source : `${source}/${path}`;
+	const located =
+		path === "" ? source : `${markedSource(source, path)}/${path}`;
 	return version === undefined ? located : `${located}@${version}`;
+}
+
+/**
+ * A URL source before a path holding a segment that would end the repo keeps
+ * its `.git`, so the repo still ends where it does.
+ */
+function markedSource(source: string, path: string): string {
+	const url = source.startsWith("https://") || source.startsWith("git@");
+	return url && !source.endsWith(".git") && path.split("/").some(isRepoMarker)
+		? `${source}.git`
+		: source;
 }
 
 /**
@@ -489,9 +567,9 @@ export function locateSource(
 export function resolveGuardedSourceDir(
 	cloneRoot: string,
 	key: string,
-	sourceSubpath: string | undefined,
+	entry: Pick<ManifestEntry, "sourceSubpath" | "cloneUrl">,
 ): GuardedSourceDir {
-	return guardSourceDir(cloneRoot, entryItemPath(key, { sourceSubpath }));
+	return guardSourceDir(cloneRoot, entryItemPath(key, entry));
 }
 
 export type GuardedSourceDir =

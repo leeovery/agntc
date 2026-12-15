@@ -28,12 +28,14 @@ vi.mock("node:os", async (importOriginal) => {
 	return { ...actual, homedir: vi.fn(actual.homedir) };
 });
 
-vi.mock("../../src/git-clone.js", () => ({
+vi.mock("../../src/git-clone.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../src/git-clone.js")>()),
 	cloneSource: vi.fn(),
 	cleanupTempDir: vi.fn(),
 }));
 
-vi.mock("../../src/git-utils.js", () => ({
+vi.mock("../../src/git-utils.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../src/git-utils.js")>()),
 	fetchRemoteTags: vi.fn(),
 	fetchDefaultBranch: vi.fn(),
 }));
@@ -741,6 +743,42 @@ describe("add command", () => {
 			expect(code).toBe(1);
 			expect(drawn()).toEqual(screen({ failed: ["ls-remote failed"] }));
 			expect(mockCloneSource).not.toHaveBeenCalled();
+		});
+
+		describe("a repo git can't find", () => {
+			const HINT =
+				"A repo in a subgroup is named by its clone URL, ending .git";
+
+			function notFound(): Error {
+				const stderr =
+					"remote: The project you were looking for could not be found.\nfatal: repository 'https://gitlab.com/group/sub.git/' not found\n";
+				return Object.assign(new Error(stderr), { stderr, timedOut: false });
+			}
+
+			it("says how to name a subgroup repo, from a URL read as its first two segments", async () => {
+				mockFetchRemoteTags.mockRejectedValue(notFound());
+
+				const run = await runMachine(addCommand, [
+					"https://gitlab.com/group/sub/repo/laravel",
+				]);
+
+				expect(run.exitCode).toBe(1);
+				const message = run.document.error?.message ?? "";
+				expect(message).toMatch(/not found\n/);
+				expect(message.endsWith(HINT)).toBe(true);
+			});
+
+			it("says nothing more for a URL that marks where its repo ends", async () => {
+				mockFetchRemoteTags.mockRejectedValue(notFound());
+
+				const run = await runMachine(addCommand, [
+					"https://gitlab.com/group/sub/repo.git/laravel",
+				]);
+
+				expect(run.exitCode).toBe(1);
+				expect(run.document.error?.message).toMatch(/not found/);
+				expect(run.document.error?.message).not.toContain(HINT);
+			});
 		});
 
 		describe("over a folder's release tags", () => {

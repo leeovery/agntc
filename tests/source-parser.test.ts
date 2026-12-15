@@ -597,6 +597,7 @@ describe("parseSource", () => {
 				manifestKey: "owner/repo",
 				cloneUrl: "https://github.com/owner/repo.git",
 				startPath: "laravel",
+				unmarked: true,
 			});
 		});
 
@@ -613,6 +614,7 @@ describe("parseSource", () => {
 				manifestKey: "owner/repo",
 				cloneUrl: "https://github.com/owner/repo.git",
 				startPath: "skills/laravel",
+				unmarked: true,
 			});
 		});
 
@@ -643,6 +645,7 @@ describe("parseSource", () => {
 				manifestKey: "owner/repo",
 				cloneUrl: "git@github.com:owner/repo.git",
 				startPath: "laravel",
+				unmarked: true,
 			});
 		});
 
@@ -694,6 +697,193 @@ describe("parseSource", () => {
 			await expect(parseSource("git@github.com:owner/.git")).rejects.toThrow(
 				/invalid SSH URL/,
 			);
+		});
+	});
+
+	describe("GitLab subgroup URLs", () => {
+		const subgroup = {
+			owner: "group/sub",
+			repo: "repo",
+			manifestKey: "group/sub/repo",
+		};
+
+		it("ends an HTTPS repo at the segment ending .git", async () => {
+			expect(
+				await parseSource("https://gitlab.com/group/sub/repo.git"),
+			).toEqual({
+				type: "https-url",
+				...subgroup,
+				ref: null,
+				constraint: null,
+				cloneUrl: "https://gitlab.com/group/sub/repo.git",
+			});
+		});
+
+		it("reads what follows the .git as the start path", async () => {
+			expect(
+				await parseSource("https://gitlab.com/group/sub/repo.git/laravel"),
+			).toEqual({
+				type: "https-url",
+				...subgroup,
+				ref: null,
+				constraint: null,
+				cloneUrl: "https://gitlab.com/group/sub/repo.git",
+				startPath: "laravel",
+			});
+		});
+
+		it("reads a constraint after the start path", async () => {
+			expect(
+				await parseSource("https://gitlab.com/group/sub/repo.git/laravel@^1.0"),
+			).toEqual({
+				type: "https-url",
+				...subgroup,
+				ref: null,
+				constraint: "^1.0",
+				cloneUrl: "https://gitlab.com/group/sub/repo.git",
+				startPath: "laravel",
+			});
+		});
+
+		it("ends an SSH repo at the segment ending .git", async () => {
+			expect(await parseSource("git@gitlab.com:group/sub/repo.git")).toEqual({
+				type: "ssh-url",
+				...subgroup,
+				ref: null,
+				constraint: null,
+				cloneUrl: "git@gitlab.com:group/sub/repo.git",
+			});
+			expect(
+				await parseSource("git@gitlab.com:group/sub/repo.git/laravel@v1.0.0"),
+			).toEqual({
+				type: "ssh-url",
+				...subgroup,
+				ref: "v1.0.0",
+				constraint: null,
+				cloneUrl: "git@gitlab.com:group/sub/repo.git",
+				startPath: "laravel",
+			});
+		});
+
+		it("ends a tree URL's repo before GitLab's /-/", async () => {
+			expect(
+				await parseSource(
+					"https://gitlab.com/group/sub/repo/-/tree/main/laravel",
+				),
+			).toEqual({
+				type: "tree-url",
+				...subgroup,
+				ref: "main",
+				constraint: null,
+				cloneUrl: "https://gitlab.com/group/sub/repo.git",
+				startPath: "laravel",
+			});
+		});
+
+		it("ends an HTTPS repo before /-/, what follows being the start path", async () => {
+			expect(
+				await parseSource("https://gitlab.com/group/sub/repo/-/laravel"),
+			).toMatchObject({
+				...subgroup,
+				cloneUrl: "https://gitlab.com/group/sub/repo.git",
+				startPath: "laravel",
+			});
+		});
+
+		it("ends the repo at whichever marker comes first", async () => {
+			expect(
+				await parseSource("https://gitlab.com/group/repo/-/tools/x.git"),
+			).toMatchObject({
+				owner: "group",
+				repo: "repo",
+				startPath: "tools/x.git",
+			});
+			expect(
+				await parseSource("https://gitlab.com/group/sub/repo.git/-/x"),
+			).toMatchObject({ ...subgroup, startPath: "-/x" });
+		});
+
+		it("takes deeper subgroups whole", async () => {
+			expect(
+				await parseSource("https://gitlab.com/a/b/c/repo.git/skills/go"),
+			).toMatchObject({
+				owner: "a/b/c",
+				repo: "repo",
+				manifestKey: "a/b/c/repo",
+				cloneUrl: "https://gitlab.com/a/b/c/repo.git",
+				startPath: "skills/go",
+			});
+		});
+
+		it("reads a two-segment GitLab repo as before, marked as found by count", async () => {
+			expect(
+				await parseSource("https://gitlab.com/owner/repo/laravel"),
+			).toEqual({
+				type: "https-url",
+				owner: "owner",
+				repo: "repo",
+				ref: null,
+				constraint: null,
+				manifestKey: "owner/repo",
+				cloneUrl: "https://gitlab.com/owner/repo.git",
+				startPath: "laravel",
+				unmarked: true,
+			});
+			expect(
+				await parseSource("https://gitlab.com/owner/repo.git/laravel"),
+			).toEqual({
+				type: "https-url",
+				owner: "owner",
+				repo: "repo",
+				ref: null,
+				constraint: null,
+				manifestKey: "owner/repo",
+				cloneUrl: "https://gitlab.com/owner/repo.git",
+				startPath: "laravel",
+			});
+			expect(await parseSource("git@gitlab.com:owner/repo/laravel")).toEqual({
+				type: "ssh-url",
+				owner: "owner",
+				repo: "repo",
+				ref: null,
+				constraint: null,
+				manifestKey: "owner/repo",
+				cloneUrl: "git@gitlab.com:owner/repo.git",
+				startPath: "laravel",
+				unmarked: true,
+			});
+		});
+
+		it("marks no URL of two segments or fewer as unmarked", async () => {
+			expect(
+				await parseSource("https://gitlab.com/owner/repo"),
+			).not.toHaveProperty("unmarked");
+			expect(
+				await parseSource("https://github.com/owner/repo/tree/main/x"),
+			).not.toHaveProperty("unmarked");
+		});
+
+		it("marks a tree URL with more than two segments before /tree/ and no marker", async () => {
+			expect(
+				await parseSource("https://gitlab.com/group/sub/repo/tree/main/x"),
+			).toMatchObject({ owner: "group", repo: "sub", unmarked: true });
+		});
+
+		it("leaves GitHub shorthand at two segments", async () => {
+			expect(await parseSource("owner/repo.git/laravel")).toMatchObject({
+				owner: "owner",
+				repo: "repo.git",
+				startPath: "laravel",
+			});
+		});
+
+		it("refuses a .git or /-/ with no namespace before it", async () => {
+			await expect(
+				parseSource("https://gitlab.com/repo.git/laravel"),
+			).rejects.toThrow(/invalid HTTPS URL/);
+			await expect(
+				parseSource("https://gitlab.com/repo/-/tree/main/x"),
+			).rejects.toThrow(/invalid tree URL/);
 		});
 	});
 
@@ -1394,6 +1584,26 @@ describe("buildParsedSourceFromKey", () => {
 	});
 });
 
+describe("buildParsedSourceFromKey for a subgroup repo", () => {
+	it("reads the repo's end from the clone URL", () => {
+		expect(
+			buildParsedSourceFromKey(
+				"group/sub/repo/laravel",
+				"v1.0.0",
+				"https://gitlab.com/group/sub/repo.git",
+			),
+		).toEqual({
+			type: "https-url",
+			owner: "group/sub",
+			repo: "repo",
+			ref: "v1.0.0",
+			constraint: null,
+			manifestKey: "group/sub/repo",
+			cloneUrl: "https://gitlab.com/group/sub/repo.git",
+		});
+	});
+});
+
 describe("localSourceRoot", () => {
 	it("is the key itself for an entry without a sourceSubpath", () => {
 		expect(localSourceRoot("/home/me/skills/laravel", undefined)).toBe(
@@ -1416,7 +1626,7 @@ describe("resolveGuardedSourceDir", () => {
 		const result = resolveGuardedSourceDir(
 			"/tmp/clone-abc",
 			"owner/repo/alpha",
-			"skills/alpha",
+			{ sourceSubpath: "skills/alpha", cloneUrl: null },
 		);
 		expect(result).toEqual({
 			ok: true,
@@ -1428,7 +1638,7 @@ describe("resolveGuardedSourceDir", () => {
 		const result = resolveGuardedSourceDir(
 			"/tmp/clone-abc",
 			"owner/repo/alpha",
-			undefined,
+			{ cloneUrl: null },
 		);
 		expect(result).toEqual({
 			ok: true,
@@ -1438,17 +1648,17 @@ describe("resolveGuardedSourceDir", () => {
 
 	it("returns the clone root itself for a root key", () => {
 		expect(
-			resolveGuardedSourceDir("/tmp/clone-abc", "owner/repo", undefined),
+			resolveGuardedSourceDir("/tmp/clone-abc", "owner/repo", {
+				cloneUrl: null,
+			}),
 		).toEqual({ ok: true, sourceDir: "/tmp/clone-abc" });
 	});
 
 	it("follows a nested key's whole suffix", () => {
 		expect(
-			resolveGuardedSourceDir(
-				"/tmp/clone-abc",
-				"owner/repo/nested/plugin",
-				undefined,
-			),
+			resolveGuardedSourceDir("/tmp/clone-abc", "owner/repo/nested/plugin", {
+				cloneUrl: null,
+			}),
 		).toEqual({ ok: true, sourceDir: join("/tmp/clone-abc", "nested/plugin") });
 	});
 
@@ -1456,7 +1666,7 @@ describe("resolveGuardedSourceDir", () => {
 		const result = resolveGuardedSourceDir(
 			"/tmp/clone-abc",
 			"owner/repo/evil",
-			"../evil",
+			{ sourceSubpath: "../evil", cloneUrl: null },
 		);
 		expect(result).toEqual({
 			ok: false,
@@ -1468,7 +1678,7 @@ describe("resolveGuardedSourceDir", () => {
 		const result = resolveGuardedSourceDir(
 			"/tmp/clone-abc",
 			"owner/repo/../../etc",
-			undefined,
+			{ cloneUrl: null },
 		);
 		expect(result).toEqual({
 			ok: false,
@@ -1478,11 +1688,10 @@ describe("resolveGuardedSourceDir", () => {
 
 	it("guards the recorded sourceSubpath, not the key, when both are present", () => {
 		expect(
-			resolveGuardedSourceDir(
-				"/tmp/clone-abc",
-				"owner/repo/../evil",
-				"skills/evil",
-			),
+			resolveGuardedSourceDir("/tmp/clone-abc", "owner/repo/../evil", {
+				sourceSubpath: "skills/evil",
+				cloneUrl: null,
+			}),
 		).toEqual({
 			ok: true,
 			sourceDir: join("/tmp/clone-abc", "skills/evil"),
@@ -1491,7 +1700,9 @@ describe("resolveGuardedSourceDir", () => {
 
 	it("accepts a key suffix that stays inside the clone", () => {
 		expect(
-			resolveGuardedSourceDir("/tmp/clone-abc", "owner/repo/a/../b", undefined),
+			resolveGuardedSourceDir("/tmp/clone-abc", "owner/repo/a/../b", {
+				cloneUrl: null,
+			}),
 		).toEqual({ ok: true, sourceDir: join("/tmp/clone-abc", "b") });
 	});
 });
@@ -1591,6 +1802,17 @@ describe("deriveCloneUrlFromKey", () => {
 	});
 });
 
+describe("deriveCloneUrlFromKey for a subgroup repo", () => {
+	it("returns the recorded clone URL", () => {
+		expect(
+			deriveCloneUrlFromKey(
+				"group/sub/repo/go",
+				"git@gitlab.com:group/sub/repo.git",
+			),
+		).toBe("git@gitlab.com:group/sub/repo.git");
+	});
+});
+
 describe("constraint type guarantees", () => {
 	it("LocalPathSource.constraint is typed as literal null", () => {
 		const source: ParsedSource = {} as ParsedSource;
@@ -1609,27 +1831,58 @@ describe("constraint type guarantees", () => {
 
 describe("keySubpath", () => {
 	it("is the path below owner/repo", () => {
-		expect(keySubpath("owner/repo/skills/go")).toBe("skills/go");
+		expect(keySubpath("owner/repo/skills/go", null)).toBe("skills/go");
 	});
 
 	it("is empty for a root key", () => {
-		expect(keySubpath("owner/repo")).toBe("");
+		expect(keySubpath("owner/repo", null)).toBe("");
+	});
+
+	it("is the path below a subgroup repo, which the clone URL ends", () => {
+		expect(
+			keySubpath(
+				"group/sub/repo/skills/go",
+				"https://gitlab.com/group/sub/repo.git",
+			),
+		).toBe("skills/go");
+		expect(
+			keySubpath("group/sub/repo", "git@gitlab.com:group/sub/repo.git"),
+		).toBe("");
+	});
+
+	it("keeps two segments for a two-segment clone URL", () => {
+		expect(
+			keySubpath("acme/skills/packs/go", "https://gitlab.com/acme/skills.git"),
+		).toBe("packs/go");
 	});
 });
 
 describe("entryItemPath", () => {
 	it("is the recorded path when there is one", () => {
 		expect(
-			entryItemPath("acme/skills/go", { sourceSubpath: "skills/go" }),
+			entryItemPath("acme/skills/go", {
+				sourceSubpath: "skills/go",
+				cloneUrl: null,
+			}),
 		).toBe("skills/go");
 	});
 
 	it("is the path the key spells otherwise", () => {
-		expect(entryItemPath("acme/skills/packs/tools", {})).toBe("packs/tools");
+		expect(entryItemPath("acme/skills/packs/tools", { cloneUrl: null })).toBe(
+			"packs/tools",
+		);
 	});
 
 	it("is the root for a key naming the repo alone", () => {
-		expect(entryItemPath("acme/skills", {})).toBe("");
+		expect(entryItemPath("acme/skills", { cloneUrl: null })).toBe("");
+	});
+
+	it("reads a subgroup repo's end from the entry's clone URL", () => {
+		const cloneUrl = "https://gitlab.com/group/sub/repo.git";
+		expect(entryItemPath("group/sub/repo/laravel", { cloneUrl })).toBe(
+			"laravel",
+		);
+		expect(entryItemPath("group/sub/repo", { cloneUrl })).toBe("");
 	});
 });
 
@@ -1661,9 +1914,72 @@ describe("addSourceFor", () => {
 			"git@github.com:acme/skills",
 		);
 	});
+
+	it("keeps the .git of a subgroup repo, which says where it ends", () => {
+		expect(
+			addSourceFor(
+				"group/sub/repo/laravel",
+				"https://gitlab.com/group/sub/repo.git",
+			),
+		).toBe("https://gitlab.com/group/sub/repo.git");
+		expect(
+			addSourceFor("group/sub/repo", "git@gitlab.com:group/sub/repo.git"),
+		).toBe("git@gitlab.com:group/sub/repo.git");
+	});
+
+	it("puts a .git on a subgroup clone URL recorded without one", () => {
+		expect(
+			addSourceFor("group/sub/repo", "https://gitlab.com/group/sub/repo"),
+		).toBe("https://gitlab.com/group/sub/repo.git");
+	});
+
+	it("reads back through parseSource as the same repo and path, at a version", async () => {
+		for (const cloneUrl of [
+			"https://gitlab.com/group/sub/repo.git",
+			"git@gitlab.com:group/sub/repo.git",
+		]) {
+			const key = "group/sub/repo/laravel";
+			const line = locateSource(
+				addSourceFor(key, cloneUrl),
+				entryItemPath(key, { cloneUrl }),
+				"^1.0",
+			);
+			expect(await parseSource(line)).toMatchObject({
+				manifestKey: "group/sub/repo",
+				cloneUrl,
+				startPath: "laravel",
+				constraint: "^1.0",
+			});
+		}
+	});
 });
 
 describe("locateSource", () => {
+	it.each([
+		["https://gitlab.com/acme/skills", "tools.git/go"],
+		["https://gitlab.com/acme/skills", "-/go"],
+		["git@gitlab.com:acme/skills", "packs/x.git"],
+	])("keeps the repo of %s where it ends before the path %s", async (source, path) => {
+		const line = locateSource(source, path, "v1.0.0");
+
+		expect(line).toBe(`${source}.git/${path}@v1.0.0`);
+		expect(await parseSource(line)).toMatchObject({
+			manifestKey: "acme/skills",
+			startPath: path,
+			ref: "v1.0.0",
+		});
+	});
+
+	it("leaves a source ending .git, a shorthand and a plain path as they are", () => {
+		expect(locateSource("https://gitlab.com/group/sub/repo.git", "x.git")).toBe(
+			"https://gitlab.com/group/sub/repo.git/x.git",
+		);
+		expect(locateSource("owner/repo", "x.git")).toBe("owner/repo/x.git");
+		expect(locateSource("https://gitlab.com/acme/skills", "skills/go")).toBe(
+			"https://gitlab.com/acme/skills/skills/go",
+		);
+	});
+
 	it("appends a path, then a version", () => {
 		expect(locateSource("owner/repo", "skills/go", "v1.0.0")).toBe(
 			"owner/repo/skills/go@v1.0.0",
@@ -1679,15 +1995,42 @@ describe("locateSource", () => {
 
 describe("repoFromKey", () => {
 	it("returns a standalone owner/repo key unchanged", () => {
-		expect(repoFromKey("owner/repo")).toBe("owner/repo");
+		expect(repoFromKey("owner/repo", null)).toBe("owner/repo");
 	});
 
 	it("strips the /<member> suffix from a collection member key", () => {
-		expect(repoFromKey("owner/repo/my-skill")).toBe("owner/repo");
+		expect(repoFromKey("owner/repo/my-skill", null)).toBe("owner/repo");
 	});
 
-	it("strips a nested member path to the first two segments", () => {
-		expect(repoFromKey("owner/repo/nested/member")).toBe("owner/repo");
+	it("strips a nested member path to the first two segments without a clone URL", () => {
+		expect(repoFromKey("owner/repo/nested/member", null)).toBe("owner/repo");
+	});
+
+	it("keeps two segments for a two-segment clone URL", () => {
+		expect(
+			repoFromKey("owner/repo/nested/member", "git@gitlab.com:owner/repo.git"),
+		).toBe("owner/repo");
+	});
+
+	it("takes as many segments as the clone URL's path has", () => {
+		expect(
+			repoFromKey(
+				"group/sub/repo/laravel",
+				"https://gitlab.com/group/sub/repo.git",
+			),
+		).toBe("group/sub/repo");
+		expect(
+			repoFromKey("group/a/b/repo", "git@gitlab.com:group/a/b/repo.git"),
+		).toBe("group/a/b/repo");
+	});
+
+	it("reads the clone URL's path past a login and port", () => {
+		expect(
+			repoFromKey(
+				"group/sub/repo/go",
+				"https://user@gitlab.example.com:8443/group/sub/repo.git",
+			),
+		).toBe("group/sub/repo");
 	});
 });
 

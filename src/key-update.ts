@@ -57,7 +57,7 @@ export function keyHead(
 		return localHead(key, home);
 	}
 	return {
-		subject: repoFromKey(key),
+		subject: repoFromKey(key, entry.cloneUrl),
 		meta: intentMeta(version ?? entry.constraint ?? entry.ref),
 	};
 }

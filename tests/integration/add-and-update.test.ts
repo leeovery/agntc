@@ -30,6 +30,7 @@ vi.mock("../../src/update-check.js", async (importOriginal) => ({
 }));
 
 import { runAdd } from "../../src/commands/add.js";
+import { runRemove } from "../../src/commands/remove.js";
 import { runUpdate } from "../../src/commands/update.js";
 import { ExitSignal } from "../../src/exit-signal.js";
 import { cloneSource } from "../../src/git-clone.js";
@@ -289,6 +290,96 @@ describe("integration: add and update", () => {
 			"sourceSubpath",
 		);
 		expect(await installed(".claude/skills/pages")).toBe(false);
+	});
+
+	describe("a repo in a GitLab subgroup", () => {
+		const CLONE_URL = "https://gitlab.com/group/sub/repo.git";
+
+		beforeEach(async () => {
+			await repo("group/sub/repo", {
+				"laravel/agntc.json": PACK,
+				"laravel/skills/api/SKILL.md": "",
+				"tools/go/SKILL.md": "",
+			});
+			mockFetchRemoteTags.mockResolvedValue(["v1.0.0"]);
+		});
+
+		it("adds, updates and removes under keys from its whole path", async () => {
+			await runAdd("https://gitlab.com/group/sub/repo.git/laravel", {}, ui);
+			await runAdd(CLONE_URL, { skill: ["go"] }, ui);
+
+			expect(mockCloneSource).toHaveBeenCalledWith(
+				expect.objectContaining({
+					owner: "group/sub",
+					repo: "repo",
+					cloneUrl: CLONE_URL,
+					startPath: "laravel",
+				}),
+			);
+			expect(await savedManifest()).toEqual({
+				"group/sub/repo/laravel": expect.objectContaining({
+					type: "pack",
+					ref: "v1.0.0",
+					constraint: "^1.0.0",
+					cloneUrl: CLONE_URL,
+					files: [".claude/skills/api/"],
+				}),
+				"group/sub/repo/go": expect.objectContaining({
+					type: "skill",
+					cloneUrl: CLONE_URL,
+					sourceSubpath: "tools/go",
+					files: [".claude/skills/go/"],
+				}),
+			});
+			expect(
+				(await savedManifest())["group/sub/repo/laravel"],
+			).not.toHaveProperty("sourceSubpath");
+
+			await repo("group/sub/repo", {
+				"laravel/agntc.json": PACK,
+				"laravel/skills/api/SKILL.md": "v2",
+				"laravel/skills/jobs/SKILL.md": "",
+				"tools/go/SKILL.md": "v2",
+			});
+			mockResolveGroupTarget.mockResolvedValue({
+				kind: "constrained",
+				tag: "v1.1.0",
+				commit: NEW_SHA,
+				latestOverall: null,
+			});
+			mockCloneSource.mockClear();
+			await runUpdate("group/sub/repo", {}, ui);
+
+			expect(mockCloneSource).toHaveBeenCalledOnce();
+			expect(mockCloneSource).toHaveBeenCalledWith(
+				expect.objectContaining({ cloneUrl: CLONE_URL, ref: "v1.1.0" }),
+			);
+			expect(await savedManifest()).toEqual({
+				"group/sub/repo/laravel": expect.objectContaining({
+					ref: "v1.1.0",
+					commit: NEW_SHA,
+					cloneUrl: CLONE_URL,
+					files: [".claude/skills/api/", ".claude/skills/jobs/"],
+				}),
+				"group/sub/repo/go": expect.objectContaining({
+					ref: "v1.1.0",
+					commit: NEW_SHA,
+					cloneUrl: CLONE_URL,
+					sourceSubpath: "tools/go",
+					files: [".claude/skills/go/"],
+				}),
+			});
+			expect(
+				await readFile(join(projectDir, ".claude/skills/go/SKILL.md"), "utf-8"),
+			).toBe("v2");
+
+			await runRemove("group/sub/repo", { yes: true }, ui);
+
+			expect(await savedManifest()).toEqual({});
+			expect(await installed(".claude/skills/api")).toBe(false);
+			expect(await installed(".claude/skills/jobs")).toBe(false);
+			expect(await installed(".claude/skills/go")).toBe(false);
+		});
 	});
 
 	describe("a skills/<category>/<skill> repo", () => {

@@ -1476,7 +1476,7 @@ describe("resolveGuardedSourceDir error discrimination", () => {
 		const result = resolveGuardedSourceDir(
 			"/tmp/agntc-clone",
 			"owner/repo/evil",
-			"../evil",
+			{ sourceSubpath: "../evil", cloneUrl: null },
 		);
 
 		expect(result).toEqual({
@@ -1491,7 +1491,10 @@ describe("resolveGuardedSourceDir error discrimination", () => {
 		});
 
 		expect(() =>
-			resolveGuardedSourceDir("/tmp/agntc-clone", "owner/repo/x", "skills/x"),
+			resolveGuardedSourceDir("/tmp/agntc-clone", "owner/repo/x", {
+				sourceSubpath: "skills/x",
+				cloneUrl: null,
+			}),
 		).toThrow("disk exploded");
 	});
 });

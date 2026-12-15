@@ -85,7 +85,7 @@ beforeEach(async () => {
 		if (entry.commit === null) {
 			return { status: "local" };
 		}
-		const target = targets.get(repoFromKey(key));
+		const target = targets.get(repoFromKey(key, entry.cloneUrl));
 		if (target === undefined) {
 			throw new Error(`no target for ${key}`);
 		}
@@ -127,7 +127,7 @@ function entry(key: string, fields: Partial<ManifestEntry>): ManifestEntry {
 		installedAt: "2026-10-01T00:00:00.000Z",
 		files: [],
 		type: "skill",
-		cloneUrl: `https://github.com/${repoFromKey(key)}.git`,
+		cloneUrl: `https://github.com/${repoFromKey(key, null)}.git`,
 		...fields,
 	};
 }

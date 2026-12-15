@@ -440,6 +440,80 @@ describe("cloneSource", () => {
 	});
 });
 
+describe("cloneSource's subgroup hint", () => {
+	const NOT_FOUND =
+		"remote: The project you were looking for could not be found.\nfatal: repository 'https://gitlab.com/group/sub.git/' not found\n";
+	const HINT = "A repo in a subgroup is named by its clone URL, ending .git";
+
+	function gitlab(fields: { unmarked?: true } = {}): ParsedSource {
+		return {
+			type: "https-url",
+			owner: "group",
+			repo: "sub",
+			ref: null,
+			constraint: null,
+			manifestKey: "group/sub",
+			cloneUrl: "https://gitlab.com/group/sub.git",
+			startPath: "repo",
+			...fields,
+		};
+	}
+
+	beforeEach(() => {
+		setupMocks();
+		vi.useFakeTimers();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	it("says how to name a subgroup repo where a URL read by count finds none", async () => {
+		mockExecFileFailure(NOT_FOUND);
+
+		const err = await runAndReject(gitlab({ unmarked: true }));
+		expect(err.message).toMatch(/^git clone failed after 3 attempts: remote:/);
+		expect(err.message.endsWith(`not found\n${HINT}`)).toBe(true);
+	});
+
+	it("says so where GitLab answers with a credential challenge", async () => {
+		mockExecFileFailure(
+			"fatal: could not read Username for 'https://gitlab.com': terminal prompts disabled",
+		);
+
+		const err = await runAndReject(gitlab({ unmarked: true }));
+		expect(err.message).toContain(HINT);
+	});
+
+	it("says nothing more where the URL marked where its repo ends", async () => {
+		mockExecFileFailure(NOT_FOUND);
+
+		const err = await runAndReject(gitlab());
+		expect(err.message).not.toContain(HINT);
+	});
+
+	it.each([
+		"warning: Could not find remote branch v9.9.9 to clone.\nfatal: Remote branch v9.9.9 not found in upstream origin\n",
+		"fatal: Remote branch feature not found in upstream origin\n",
+	])("says nothing more where the repo was found but not the ref: %s", async (stderr) => {
+		mockExecFileFailure(stderr);
+
+		const err = await runAndReject(gitlab({ unmarked: true }));
+		expect(err.message).toMatch(/not found in upstream origin/);
+		expect(err.message).not.toContain(HINT);
+	});
+
+	it("says nothing more where the repo was found but the clone failed", async () => {
+		mockExecFileFailure(
+			"fatal: unable to access 'https://gitlab.com/group/sub.git/': Could not resolve host: gitlab.com",
+		);
+
+		const err = await runAndReject(gitlab({ unmarked: true }));
+		expect(err.message).not.toContain(HINT);
+	});
+});
+
 describe("cleanupTempDir", () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();

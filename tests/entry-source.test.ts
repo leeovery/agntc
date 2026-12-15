@@ -67,6 +67,26 @@ describe("reAddCommand for a source off GitHub shorthand", () => {
 		).toMatchObject({ cloneUrl, startPath: "skills/go", ref: null });
 	});
 
+	it.each([
+		GITLAB_HTTPS,
+		GITLAB_SSH,
+	])("keeps the .git of %s before a path a repo could end in, so the line reads back", async (cloneUrl) => {
+		const command = reAddCommand(
+			"acme/skills/go",
+			makeEntry({ type: "skill", cloneUrl, sourceSubpath: "tools.git/-/go" }),
+			"project",
+		);
+
+		expect(command).toContain("acme/skills.git/tools.git/-/go");
+		expect(
+			await parseSource(command.replace("npx agntc add ", "")),
+		).toMatchObject({
+			manifestKey: "acme/skills",
+			cloneUrl,
+			startPath: "tools.git/-/go",
+		});
+	});
+
 	it("re-adds a root entry by the URL alone", () => {
 		expect(
 			reAddCommand(
@@ -90,6 +110,85 @@ describe("reAddCommand for a source off GitHub shorthand", () => {
 				"v1.0.0",
 			),
 		).toEqual(["npx agntc add git@gitlab.com:acme/skills@v1.0.0 --skill a b"]);
+	});
+});
+
+describe("reAddCommand for a repo in a GitLab subgroup", () => {
+	const HTTPS = "https://gitlab.com/group/sub/repo.git";
+	const SSH = "git@gitlab.com:group/sub/repo.git";
+
+	it.each([
+		[
+			HTTPS,
+			"npx agntc add https://gitlab.com/group/sub/repo.git/laravel --pack",
+		],
+		[SSH, "npx agntc add git@gitlab.com:group/sub/repo.git/laravel --pack"],
+	])("keeps the .git of %s, before the item's path", (cloneUrl, command) => {
+		expect(
+			reAddCommand(
+				"group/sub/repo/laravel",
+				makeEntry({ type: "pack", cloneUrl }),
+				"project",
+			),
+		).toBe(command);
+	});
+
+	it.each([
+		HTTPS,
+		SSH,
+	])("prints a restore line from %s that reads back as the same repo, path and version", async (cloneUrl) => {
+		const command = restoreCommand(
+			"group/sub/repo/go",
+			makeEntry({
+				type: "skill",
+				cloneUrl,
+				sourceSubpath: "skills/go",
+				constraint: "^1.0",
+			}),
+			"project",
+		);
+
+		const source = command.replace("npx agntc add ", "");
+		expect(source).toMatch(/^'.*'$/);
+		expect(await parseSource(source.slice(1, -1))).toMatchObject({
+			manifestKey: "group/sub/repo",
+			cloneUrl,
+			startPath: "skills/go",
+			constraint: "^1.0",
+		});
+	});
+
+	it("re-adds a root entry by the clone URL", () => {
+		expect(
+			reAddCommand(
+				"group/sub/repo",
+				makeEntry({ type: "skill", cloneUrl: HTTPS }),
+				"project",
+			),
+		).toBe("npx agntc add https://gitlab.com/group/sub/repo.git");
+	});
+
+	it("puts a group's loose skills on one --skill line by the clone URL", () => {
+		const skill = (key: string) => ({
+			key,
+			entry: makeEntry({ type: "skill", cloneUrl: SSH }),
+		});
+
+		expect(
+			groupReAddCommands(
+				[skill("group/sub/repo/a"), skill("group/sub/repo/b")],
+				"project",
+				"v1.0.0",
+			),
+		).toEqual([
+			"npx agntc add git@gitlab.com:group/sub/repo.git@v1.0.0 --skill a b",
+		]);
+	});
+
+	it("keys its items under the whole repo path", () => {
+		expect(
+			sourceKeyOf("group/sub/repo/laravel", makeEntry({ cloneUrl: HTTPS })),
+		).toBe("group/sub/repo");
 	});
 });
 
@@ -452,6 +551,10 @@ describe("isSameSource", () => {
 			["https://lee:token@github.com/o/r.git", "https://github.com/o/r"],
 			["ssh://git@github.com:22/o/r.git", "git@github.com:o/r.git"],
 			["https://GitHub.com/o/r.git", "git@github.com:o/r.git"],
+			[
+				"https://gitlab.com/group/sub/repo.git",
+				"git@gitlab.com:group/sub/repo.git",
+			],
 		])("match whatever the protocol, login, port or .git: %s and %s", (a, b) => {
 			expect(isSameSource(remote(a), remote(b))).toBe(true);
 		});
@@ -461,6 +564,14 @@ describe("isSameSource", () => {
 			["git@github.com:o/r.git", "git@gitlab.com:o/r.git"],
 			["https://github.com/o/r.git", "https://github.com/o/other.git"],
 			["https://github.com/o/r.git", "https://github.com/x/r.git"],
+			[
+				"https://gitlab.com/group/sub/repo.git",
+				"https://gitlab.com/group/sub.git",
+			],
+			[
+				"https://gitlab.com/group/sub/repo.git",
+				"https://gitlab.com/group/other/repo.git",
+			],
 		])("don't match on another host or repo: %s and %s", (a, b) => {
 			expect(isSameSource(remote(a), remote(b))).toBe(false);
 		});

@@ -28,9 +28,9 @@ agntc is a CLI that installs Claude skills, agents and hooks from git repos and 
 - **Pack** — skills plus the pack's own top-level `agents/` (`.md` files) and `hooks/` (every entry), installed, updated and removed as one entry. Always **declared**, never inferred from shape: `{"type": "pack"}` in `agntc.json` (legacy `"plugin"` reads as pack), or `--pack` on the added path. `agntc.json` is optional and carries only `type`.
 - **Support folder** — a folder in a pack's own `skills/` that holds no skill. Installs whole as `.claude/skills/<name>/` and claims its target as a skill does, but is never a skill: no `--skill` match, no entry, no moved-skill candidate, never absorbed. A folder there that holds skills deeper down is a category, read the same way.
 - **Stray** — a non-pack folder with `agents/` or `hooks/`. Gets a notice with the `--pack` line; agents and hooks install only as part of a pack.
-- **Key** — a manifest entry's name. Root item → the source key (`owner/repo`, or the local root); loose skill → `<source>/<folder>` with `sourceSubpath` when the path differs; pack → `<source>/<path>`. `keyItem` is the one rule `add` and `update` share.
+- **Key** — a manifest entry's name. Root item → the source key (`owner/repo`, or the local root); loose skill → `<source>/<folder>` with `sourceSubpath` when the path differs; pack → `<source>/<path>`. `keyItem` is the one rule `add` and `update` share. A remote source key is the repo's full path, `group/sub/repo` for a GitLab subgroup, and where a key's repo ends is read from the entry's clone URL.
 - **Manifest entry** — `.agntc/manifest.json`, keyed by key: ref, commit (null for local), files (folders end in `/`), `type`, cloneUrl, `constraint?`, `sourceSubpath?`, `localRoot?`. `files` drives removal and reinstall.
-- **Same source** — decides absorption and `add`'s key check. A remote source matches on the repo its clone URL names (`host/owner/repo`), so HTTPS and SSH of one repo match; two recorded local roots match only when equal, so a checkout nested in another is its own source; a legacy derived root matches when either root holds the other.
+- **Same source** — decides absorption and `add`'s key check. A remote source matches on the repo its clone URL names (`host/owner/repo`, or `host/group/sub/repo`), so HTTPS and SSH of one repo match; two recorded local roots match only when equal, so a checkout nested in another is its own source; a legacy derived root matches when either root holds the other.
 - **Scope** — project (cwd) or global (`~`).
 
 ## Rules that are easy to get wrong
@@ -45,7 +45,7 @@ agntc is a CLI that installs Claude skills, agents and hooks from git repos and 
 
 ## How it works
 
-**Walk.** From the added path (repo root, `owner/repo/path`, tree URL path or local path): `SKILL.md` → skill, not entered; a pack declaration → pack, not entered; anything else descended, to depth 5. Hidden folders, `node_modules`, `dist`, `build`, `vendor` and linked folders are skipped. `SKILL.md` plus a pack declaration is a skill, with a warning.
+**Walk.** From the added path (repo root, `owner/repo/path`, tree URL path or local path): `SKILL.md` → skill, not entered; a pack declaration → pack, not entered; anything else descended, to depth 5. A git URL's repo ends at a segment ending `.git`, or before GitLab's `/-/`; without either, after two segments. Hidden folders, `node_modules`, `dist`, `build`, `vendor` and linked folders are skipped. `SKILL.md` plus a pack declaration is a skill, with a warning.
 
 **Choosing.** One item installs without a menu; several give a menu (packs, then loose skills, each in path order and named by its folder, the folder it sits in leading the hint where two items share a name; a pack is never split). `--skill` matches anywhere, packs included, and a skill taken from a pack installs loose, without its support folders, with a note. Duplicate names and two items claiming one install path are refused. `--skill`/`--pack`/`--all` are exclusive; `--list` combines only with `--pack`. Skills an installed pack from the same source already holds are left out.
 
