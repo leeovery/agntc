@@ -1955,6 +1955,31 @@ describe("addSourceFor", () => {
 });
 
 describe("locateSource", () => {
+	it.each([
+		["https://gitlab.com/acme/skills", "tools.git/go"],
+		["https://gitlab.com/acme/skills", "-/go"],
+		["git@gitlab.com:acme/skills", "packs/x.git"],
+	])("keeps the repo of %s where it ends before the path %s", async (source, path) => {
+		const line = locateSource(source, path, "v1.0.0");
+
+		expect(line).toBe(`${source}.git/${path}@v1.0.0`);
+		expect(await parseSource(line)).toMatchObject({
+			manifestKey: "acme/skills",
+			startPath: path,
+			ref: "v1.0.0",
+		});
+	});
+
+	it("leaves a source ending .git, a shorthand and a plain path as they are", () => {
+		expect(locateSource("https://gitlab.com/group/sub/repo.git", "x.git")).toBe(
+			"https://gitlab.com/group/sub/repo.git/x.git",
+		);
+		expect(locateSource("owner/repo", "x.git")).toBe("owner/repo/x.git");
+		expect(locateSource("https://gitlab.com/acme/skills", "skills/go")).toBe(
+			"https://gitlab.com/acme/skills/skills/go",
+		);
+	});
+
 	it("appends a path, then a version", () => {
 		expect(locateSource("owner/repo", "skills/go", "v1.0.0")).toBe(
 			"owner/repo/skills/go@v1.0.0",

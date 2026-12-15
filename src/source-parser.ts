@@ -293,13 +293,18 @@ function splitRepoPath(pathPart: string): RepoPath | null {
 	};
 }
 
+/** A URL path segment that ends the repo: one ending `.git`, or GitLab's `-`. */
+function isRepoMarker(segment: string): boolean {
+	return segment === "-" || segment.endsWith(".git");
+}
+
 /** Where a URL path's repo segments end, and its start path's begin. */
 function repoBounds(segments: string[]): {
 	repoEnd: number;
 	pathStart: number;
 	marked: boolean;
 } {
-	const marker = segments.findIndex((s) => s === "-" || s.endsWith(".git"));
+	const marker = segments.findIndex(isRepoMarker);
 	if (marker === -1) {
 		return { repoEnd: 2, pathStart: 2, marked: false };
 	}
@@ -523,8 +528,20 @@ export function locateSource(
 	path: string,
 	version?: string,
 ): string {
-	const located = path === "" ? source : `${source}/${path}`;
+	const located =
+		path === "" ? source : `${markedSource(source, path)}/${path}`;
 	return version === undefined ? located : `${located}@${version}`;
+}
+
+/**
+ * A URL source before a path holding a segment that would end the repo keeps
+ * its `.git`, so the repo still ends where it does.
+ */
+function markedSource(source: string, path: string): string {
+	const url = source.startsWith("https://") || source.startsWith("git@");
+	return url && !source.endsWith(".git") && path.split("/").some(isRepoMarker)
+		? `${source}.git`
+		: source;
 }
 
 /**

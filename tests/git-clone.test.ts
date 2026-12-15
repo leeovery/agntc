@@ -493,6 +493,17 @@ describe("cloneSource's subgroup hint", () => {
 		expect(err.message).not.toContain(HINT);
 	});
 
+	it.each([
+		"warning: Could not find remote branch v9.9.9 to clone.\nfatal: Remote branch v9.9.9 not found in upstream origin\n",
+		"fatal: Remote branch feature not found in upstream origin\n",
+	])("says nothing more where the repo was found but not the ref: %s", async (stderr) => {
+		mockExecFileFailure(stderr);
+
+		const err = await runAndReject(gitlab({ unmarked: true }));
+		expect(err.message).toMatch(/not found in upstream origin/);
+		expect(err.message).not.toContain(HINT);
+	});
+
 	it("says nothing more where the repo was found but the clone failed", async () => {
 		mockExecFileFailure(
 			"fatal: unable to access 'https://gitlab.com/group/sub.git/': Could not resolve host: gitlab.com",

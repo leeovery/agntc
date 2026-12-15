@@ -67,6 +67,26 @@ describe("reAddCommand for a source off GitHub shorthand", () => {
 		).toMatchObject({ cloneUrl, startPath: "skills/go", ref: null });
 	});
 
+	it.each([
+		GITLAB_HTTPS,
+		GITLAB_SSH,
+	])("keeps the .git of %s before a path a repo could end in, so the line reads back", async (cloneUrl) => {
+		const command = reAddCommand(
+			"acme/skills/go",
+			makeEntry({ type: "skill", cloneUrl, sourceSubpath: "tools.git/-/go" }),
+			"project",
+		);
+
+		expect(command).toContain("acme/skills.git/tools.git/-/go");
+		expect(
+			await parseSource(command.replace("npx agntc add ", "")),
+		).toMatchObject({
+			manifestKey: "acme/skills",
+			cloneUrl,
+			startPath: "tools.git/-/go",
+		});
+	});
+
 	it("re-adds a root entry by the URL alone", () => {
 		expect(
 			reAddCommand(

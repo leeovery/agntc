@@ -99,8 +99,15 @@ export function isFinalGitError(err: unknown): boolean {
 	return timedOut || isCredentialFailure(stderr);
 }
 
-// What git and the hosts write where a remote has no repo at a URL.
-const NOT_FOUND = ["not found", "could not be found", "repository exists"];
+// What git and the hosts write where a remote has no repo at a URL. A bare
+// "not found" is left out: git says it of a branch or tag the repo lacks.
+const REPO_NOT_FOUND = [
+	/repository '[^']*' not found/i,
+	/repository not found/i,
+	/the project you were looking for could not be found/i,
+	/does not appear to be a git repository/i,
+	/and the repository exists/i,
+];
 
 /**
  * A git failure that may mean the remote has no repo at the URL. GitLab
@@ -109,9 +116,8 @@ const NOT_FOUND = ["not found", "could not be found", "repository exists"];
  */
 export function isRepoNotFound(err: unknown): boolean {
 	const { stderr = "" } = (err ?? {}) as Partial<GitError>;
-	const said = stderr.toLowerCase();
 	return (
-		NOT_FOUND.some((pattern) => said.includes(pattern)) ||
+		REPO_NOT_FOUND.some((pattern) => pattern.test(stderr)) ||
 		isCredentialFailure(stderr)
 	);
 }

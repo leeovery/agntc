@@ -279,6 +279,13 @@ describe("isRepoNotFound", () => {
 		expect(isRepoNotFound({ stderr, timedOut: false })).toBe(true);
 	});
 
+	it.each([
+		"warning: Could not find remote branch v9.9.9 to clone.\nfatal: Remote branch v9.9.9 not found in upstream origin",
+		"fatal: Remote branch feature not found in upstream origin",
+	])("is not for a ref the repo lacks: %s", (stderr) => {
+		expect(isRepoNotFound({ stderr, timedOut: false })).toBe(false);
+	});
+
 	it("is not for a timeout or a network failure", () => {
 		expect(isRepoNotFound({ stderr: "", timedOut: true })).toBe(false);
 		expect(
