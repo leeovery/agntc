@@ -1,10 +1,14 @@
 # .mint.toml — mint configuration. Only keys that DIFFER from mint's compiled
 # defaults are set here; everything else uses mint's built-in defaults.
 
-# Everything tracked that isn't the CLI a user installs, kept out of the AI
-# notes/commit diff so release notes describe the product: its source, its
-# package.json and its bundle config. Tests are the bulk of any change's diff,
-# enough to crowd the behaviour out of the notes.
+# Lockfile noise no AI diff should read: package.json carries the deps.
+diff_exclude = ['package-lock.json']
+
+[release]
+# Everything tracked that isn't the CLI a user installs, kept out of the
+# release notes so they describe the product: its source, its package.json and
+# its bundle config. Tests are the bulk of any change's diff, enough to crowd
+# the behaviour out of the notes.
 diff_exclude = [
     'README.md',          # docs, not a change to the CLI
     'docs/**',            # docs for scripts and agents
@@ -22,13 +26,11 @@ diff_exclude = [
     'scripts/**',         # the release gate
     'release',            # the mint wrapper
     '.github/**',         # CI plumbing
-    'package-lock.json',  # lockfile noise; package.json carries the deps
     'biome.json',         # lint and format config
     'tsconfig.json',      # type-check config
     'tsconfig.test.json',
     'vitest.config.ts',
     '.gitignore',
-    '.mint.toml',
     '.nvmrc',             # the node version CI and the gate use
 ]
 
