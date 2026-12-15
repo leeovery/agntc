@@ -205,12 +205,7 @@ interface Picked {
 	offered?: number;
 }
 
-/**
- * Resolves the version of a remote shorthand, HTTPS or SSH source over the
- * tags of the added path's releasable (its folder tags, else the plain tags),
- * listing them once whatever version is given. A tree URL's ref and a local
- * source are taken as they are.
- */
+/** Versions resolve over the tags of the added path's releasable, its folder tags else the plain tags. */
 export async function resolveTagConstraint(
 	parsed: ParsedSource,
 ): Promise<TagResolutionResult> {
@@ -249,11 +244,7 @@ export async function resolveTagConstraint(
 	};
 }
 
-/**
- * The ref a ref add installs: the added path's releasable's `<folder>/<ref>`
- * where the repo has that tag, else the ref as given. A listing that fails
- * leaves the ref as given, as a ref add listed nothing before it read folders.
- */
+/** A listing that fails mustn't break a ref add: the ref is taken as given. */
 async function releaseRef(
 	url: string,
 	ref: string,

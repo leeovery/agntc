@@ -853,6 +853,26 @@ describe("add command", () => {
 				);
 			});
 
+			it("reads an SSH source's folder tags for a ref", async () => {
+				await runAdd("git@github.com:owner/repo/laravel@v0.2.9", {}, ui);
+
+				expect(mockFetchRemoteTags).toHaveBeenCalledWith(
+					"git@github.com:owner/repo.git",
+				);
+				const entry = await recorded("owner/repo/laravel");
+				expect(entry.ref).toBe("laravel/v0.2.9");
+				expect(entry).not.toHaveProperty("constraint");
+			});
+
+			it("resolves a bare SSH add over the folder's tags", async () => {
+				await runAdd("git@github.com:owner/repo/laravel", {}, ui);
+
+				expect(await recorded("owner/repo/laravel")).toMatchObject({
+					ref: "laravel/v0.2.9",
+					constraint: "^0.2.9",
+				});
+			});
+
 			it("puts the folder's tag in the document", async () => {
 				const run = await runMachine(addCommand, ["owner/repo/laravel"]);
 
