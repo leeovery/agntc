@@ -96,6 +96,12 @@ Every word and question goes through one `Ui` (`src/ui.ts`); commands never writ
 
 A worktree starts with no `node_modules`: run `npm ci` in it first. While working, run `npm run typecheck`, `npm run build` (`dist/cli.js`) and `npm test`. Once the work is committed, run `scripts/gate`: it checks HEAD in a fresh checkout outside the repo (`npm ci`, a check of what `src/` and `tests/` import, then those three) and records its tree, so a release finds the record and doesn't run them again (`scripts/gated`, mint's `pre_tag`). `src/` and `tests/` never read, import or link to an inert path (`scripts/gated` lists them): a commit changing only those passes the release without the gates. As mint commits the checkout after `pre_tag`, `scripts/gated` refuses a change outside the inert paths in it, and checks again as it passes.
 
+## Releasing with mint
+
+This repo releases with mint: `./release` runs `mint release` with the flags you pass. Run `mint agent release` before releasing or suggesting a release, and `mint agent` for mint's other guides.
+
+The person releases this repo. When changes worth releasing have landed, say so and hand over the release command. Release only when the person asks you to.
+
 ## The design record
 
 The design record is kept with Ledger, in `.ledger/`: the decisions, questions and findings agntc is shaped by, a session file for each day of talk, and the current picture of the product. It moved there from Agentic Workflows on 13 Dec 2026, replayed from Workflows' event stream. v2's design and its terminal UI's, made outside Workflows, are built specs in `.ledger/specs/built/`, and the decisions restating them are in the record.
