@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkForUpdate } from "../src/update-check.js";
+import { categorizeMember, checkForUpdate } from "../src/update-check.js";
 import { makeEntry } from "./helpers/factories.js";
 import {
 	buildTagsOutput,
@@ -103,6 +103,134 @@ describe("checkForUpdate — constrained entries", () => {
 				status: "constrained-update-available",
 				tag: "v1.1.0",
 				commit: SHA_D,
+			});
+		});
+	});
+
+	describe("an entry's own tags", () => {
+		const FOLDER_TAGS = buildTagsOutput([
+			{ sha: SHA_A, tag: "v0.2.8" },
+			{ sha: SHA_B, tag: "laravel/v0.2.9" },
+			{ sha: SHA_C, tag: "go/v0.2.9" },
+			{ sha: SHA_D, tag: "go/v0.3.0" },
+		]);
+
+		function listingFolderTags(): void {
+			mockExecFile((_cmd, _args, _opts, cb) => {
+				cb(null, FOLDER_TAGS, "");
+			});
+		}
+
+		it("resolves an entry under a folder released on its own over that folder's tags", async () => {
+			listingFolderTags();
+			const entry = makeEntry({
+				ref: "v0.2.8",
+				commit: SHA_A,
+				constraint: "^0.2.8",
+				sourceSubpath: "laravel/skills/eloquent",
+			});
+
+			const result = await checkForUpdate("owner/repo/eloquent", entry);
+
+			expect(result).toEqual({
+				status: "constrained-update-available",
+				tag: "laravel/v0.2.9",
+				commit: SHA_B,
+				latestOverall: null,
+			});
+		});
+
+		it("names the newer version outside the range from the entry's own tags", async () => {
+			listingFolderTags();
+			const entry = makeEntry({
+				ref: "v0.2.8",
+				commit: SHA_A,
+				constraint: "^0.2.8",
+			});
+
+			expect(await checkForUpdate("owner/repo/go", entry)).toEqual({
+				status: "constrained-update-available",
+				tag: "go/v0.2.9",
+				commit: SHA_C,
+				latestOverall: "go/v0.3.0",
+			});
+			expect(await checkForUpdate("owner/repo/nuxt", entry)).toEqual({
+				status: "constrained-up-to-date",
+				latestOverall: null,
+			});
+		});
+	});
+
+	describe("the newer version outside the range", () => {
+		it("is none where the newest stable version is below the range's match", async () => {
+			mockExecFile((_cmd, _args, _opts, cb) => {
+				cb(
+					null,
+					buildTagsOutput([
+						{ sha: SHA_B, tag: "v2.0.0-beta.1" },
+						{ sha: SHA_C, tag: "v2.0.0-beta.2" },
+						{ sha: SHA_D, tag: "v1.5.0" },
+					]),
+					"",
+				);
+			});
+			const entry = makeEntry({
+				ref: "v2.0.0-beta.1",
+				commit: SHA_B,
+				constraint: "^2.0.0-beta.1",
+			});
+
+			const result = await checkForUpdate("owner/repo", entry);
+
+			expect(result).toEqual({
+				status: "constrained-update-available",
+				tag: "v2.0.0-beta.2",
+				commit: SHA_C,
+				latestOverall: null,
+			});
+		});
+	});
+
+	describe("never a downgrade", () => {
+		const TARGET = {
+			kind: "constrained" as const,
+			tag: "v1.4.0",
+			commit: SHA_D,
+			latestOverall: "v2.0.0",
+		};
+
+		it("finds a member above its target's version up to date", () => {
+			const entry = makeEntry({ ref: "v1.5.0", constraint: "^1.0" });
+
+			expect(categorizeMember(entry, TARGET)).toEqual({
+				status: "constrained-up-to-date",
+				latestOverall: "v2.0.0",
+			});
+		});
+
+		it("finds a member at its target's version in another form up to date", () => {
+			const entry = makeEntry({ ref: "1.4.0", constraint: "^1.0" });
+
+			expect(categorizeMember(entry, TARGET).status).toBe(
+				"constrained-up-to-date",
+			);
+		});
+
+		it("moves a member at a plain tag to its folder's first tag above it", () => {
+			const entry = makeEntry({ ref: "v0.2.8", constraint: "^0.2.8" });
+
+			expect(
+				categorizeMember(entry, {
+					kind: "constrained",
+					tag: "laravel/v0.2.9",
+					commit: SHA_B,
+					latestOverall: null,
+				}),
+			).toEqual({
+				status: "constrained-update-available",
+				tag: "laravel/v0.2.9",
+				commit: SHA_B,
+				latestOverall: null,
 			});
 		});
 	});

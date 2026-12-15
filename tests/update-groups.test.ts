@@ -56,7 +56,10 @@ import { projectScope } from "../src/scope.js";
 import {
 	categorizeMember,
 	type GroupTarget,
+	listTagsOnce,
+	type RepoListings,
 	resolveGroupTarget,
+	type TagListing,
 } from "../src/update-check.js";
 import {
 	absorbedOutcome,
@@ -729,6 +732,7 @@ describe("groupEntriesForUpdate", () => {
 		expect(groups).toHaveLength(1);
 		expect(groups[0]).toMatchObject({
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: "^1.2.3",
 			constrained: true,
 		});
@@ -773,10 +777,12 @@ describe("groupEntriesForUpdate", () => {
 
 		expect(groups).toHaveLength(2);
 		expect(groups[0]).toMatchObject({
+			releasable: null,
 			versionIntent: "main",
 			constrained: false,
 		});
 		expect(groups[1]).toMatchObject({
+			releasable: null,
 			versionIntent: "^1.2.3",
 			constrained: true,
 		});
@@ -797,10 +803,12 @@ describe("groupEntriesForUpdate", () => {
 
 		expect(groups).toHaveLength(2);
 		expect(groups[0]).toMatchObject({
+			releasable: null,
 			versionIntent: "v1.3.0",
 			constrained: false,
 		});
 		expect(groups[1]).toMatchObject({
+			releasable: null,
 			versionIntent: "^1.2.3",
 			constrained: true,
 		});
@@ -853,10 +861,215 @@ describe("groupEntriesForUpdate", () => {
 	});
 });
 
+/** agentic-skills once laravel and go release on their own. */
+const FOLDER_TAGS = [
+	...["v0.2.4", "v0.2.5", "v0.2.6", "v0.2.7", "v0.2.8"].map((tag) => ({
+		tag,
+		sha: SHA_CUR,
+	})),
+	{ tag: "laravel/v0.2.9", sha: SHA_TGT },
+	{ tag: "go/v0.3.0", sha: SHA_OTHER },
+];
+
+function listed(tags: TagListing, url = REPO_URL): RepoListings {
+	return new Map([[url, tags]]);
+}
+
+const AT_V028 = { ref: "v0.2.8", commit: SHA_CUR, constraint: "^0.2.8" };
+
+/** The packs laravel, nuxt and go, and a skill taken loose from laravel's. */
+const RELEASED_BY_FOLDER = {
+	"owner/repo/laravel": makeEntry({ ...AT_V028, type: "pack" }),
+	"owner/repo/nuxt": makeEntry({ ...AT_V028, type: "pack" }),
+	"owner/repo/go": makeEntry({ ...AT_V028, type: "pack" }),
+	"owner/repo/eloquent": makeEntry({
+		...AT_V028,
+		sourceSubpath: "laravel/skills/eloquent",
+	}),
+};
+
+describe("groupEntriesForUpdate over a run's tag listings", () => {
+	it("splits one repo's entries of one constraint by the releasable each reads", () => {
+		const groups = groupEntriesForUpdate(
+			makeManifest(RELEASED_BY_FOLDER),
+			listed({ ok: true, tags: FOLDER_TAGS }),
+		);
+
+		expect(
+			groups.map((group) => [group.releasable, memberKeys(group)]),
+		).toEqual([
+			["laravel", ["owner/repo/laravel", "owner/repo/eloquent"]],
+			[null, ["owner/repo/nuxt"]],
+			["go", ["owner/repo/go"]],
+		]);
+		expect(groups.every((group) => group.versionIntent === "^0.2.8")).toBe(
+			true,
+		);
+	});
+
+	it("groups a repo with plain tags alone as it does with no listing", () => {
+		const manifest = makeManifest(RELEASED_BY_FOLDER);
+		const plain = FOLDER_TAGS.filter(({ tag }) => !tag.includes("/"));
+
+		expect(
+			groupEntriesForUpdate(manifest, listed({ ok: true, tags: plain })),
+		).toEqual(groupEntriesForUpdate(manifest));
+	});
+
+	it("groups a ref entry by its releasable only where the listing holds the ref as a tag", () => {
+		const groups = groupEntriesForUpdate(
+			makeManifest({
+				"owner/repo/laravel": makeEntry({ ref: "v0.2.8", type: "pack" }),
+				"owner/repo/laravel/skills/a": makeEntry({ ref: "v9.0.0" }),
+			}),
+			listed({ ok: true, tags: FOLDER_TAGS }),
+		);
+
+		expect(
+			groups.map((group) => [group.releasable, memberKeys(group)]),
+		).toEqual([
+			["laravel", ["owner/repo/laravel"]],
+			[null, ["owner/repo/laravel/skills/a"]],
+		]);
+	});
+
+	it("groups as it does with no listing where the repo's listing failed", () => {
+		const manifest = makeManifest(RELEASED_BY_FOLDER);
+
+		expect(
+			groupEntriesForUpdate(manifest, listed({ ok: false, reason: "down" })),
+		).toEqual(groupEntriesForUpdate(manifest));
+	});
+});
+
+describe("one tag listing a run", () => {
+	beforeEach(() => {
+		vi.resetAllMocks();
+	});
+
+	async function resolveAll(manifest: Manifest) {
+		const listings = await listTagsOnce(manifest);
+		const groups = groupEntriesForUpdate(manifest, listings);
+		return Promise.all(
+			groups.map(async (group) => ({
+				releasable: group.releasable,
+				target: await resolveGroupTarget(group, listings.get(group.cloneUrl)),
+			})),
+		);
+	}
+
+	it("lists each repo once, and every group's target reads that listing", async () => {
+		vi.mocked(fetchRemoteTagRefs).mockImplementation(async (url) =>
+			url === REPO_URL ? FOLDER_TAGS : [{ tag: "v1.0.0", sha: SHA_CUR }],
+		);
+		const manifest = makeManifest({
+			...RELEASED_BY_FOLDER,
+			"owner/repo/laravel/skills/pinned": makeEntry({
+				ref: "v0.2.7",
+				commit: SHA_CUR,
+				sourceSubpath: "laravel/skills/pinned",
+			}),
+			"other/repo/a": makeEntry({
+				ref: "v1.0.0",
+				commit: SHA_CUR,
+				constraint: "^1.0.0",
+			}),
+			"third/repo": makeEntry({ ref: null, commit: SHA_CUR }),
+		});
+		vi.mocked(lsRemote).mockResolvedValue({
+			stdout: `${SHA_CUR}\tHEAD\n`,
+			stderr: "",
+		});
+
+		const resolved = await resolveAll(manifest);
+
+		expect(vi.mocked(fetchRemoteTagRefs).mock.calls).toEqual([
+			[REPO_URL],
+			["https://github.com/other/repo.git"],
+		]);
+		expect(vi.mocked(lsRemote).mock.calls).toEqual([
+			[["https://github.com/third/repo.git", "HEAD"]],
+		]);
+		expect(resolved).toEqual([
+			{
+				releasable: "laravel",
+				target: {
+					kind: "constrained",
+					tag: "laravel/v0.2.9",
+					commit: SHA_TGT,
+					latestOverall: null,
+				},
+			},
+			{
+				releasable: null,
+				target: {
+					kind: "constrained",
+					tag: "v0.2.8",
+					commit: SHA_CUR,
+					latestOverall: null,
+				},
+			},
+			{ releasable: "go", target: { kind: "constrained-no-match" } },
+			{
+				releasable: "laravel",
+				target: {
+					kind: "tag",
+					tag: "v0.2.7",
+					newerTags: ["laravel/v0.2.9"],
+				},
+			},
+			{
+				releasable: null,
+				target: {
+					kind: "constrained",
+					tag: "v1.0.0",
+					commit: SHA_CUR,
+					latestOverall: null,
+				},
+			},
+			{ releasable: null, target: { kind: "head", resolvedSha: SHA_CUR } },
+		]);
+	});
+
+	it("fails the groups reading a listing that failed with its reason, listing nothing again", async () => {
+		vi.mocked(fetchRemoteTagRefs).mockRejectedValue(
+			new Error("fatal: unable to access"),
+		);
+
+		const resolved = await resolveAll(
+			makeManifest({
+				"owner/repo/a": makeEntry({ ...AT_V028 }),
+				"owner/repo/b": makeEntry({ ...AT_V028, constraint: "^0.3.0" }),
+			}),
+		);
+
+		expect(resolved.map(({ target }) => target)).toEqual([
+			{ kind: "check-failed", reason: "fatal: unable to access" },
+			{ kind: "check-failed", reason: "fatal: unable to access" },
+		]);
+		expect(fetchRemoteTagRefs).toHaveBeenCalledTimes(1);
+		expect(lsRemote).not.toHaveBeenCalled();
+	});
+
+	it("lists no repo whose entries track HEAD or a branch, or are local", async () => {
+		const listings = await listTagsOnce(
+			makeManifest({
+				"owner/repo/head": makeEntry({ ref: null, commit: SHA_CUR }),
+				"owner/repo/main": makeEntry({ ref: "main", commit: SHA_CUR }),
+				"/local/skill": makeEntry({ ref: null, commit: null }),
+			}),
+		);
+
+		expect(listings).toEqual(new Map());
+		expect(fetchRemoteTagRefs).not.toHaveBeenCalled();
+	});
+});
+
 describe("groupTargetFacets", () => {
 	it("projects a constrained target: tag is the clone ref AND display ref, commit is the resolved sha", () => {
 		const group: EntryGroup = {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: "^1.2.3",
 			constrained: true,
 			members: [
@@ -883,6 +1096,7 @@ describe("groupTargetFacets", () => {
 	it("projects a branch target: clone ref undefined (stored-branch clone) but display ref is the branch intent, commit is the resolved sha", () => {
 		const group: EntryGroup = {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: "main",
 			constrained: false,
 			members: [{ key: "owner/repo/a", entry: makeEntry({ ref: "main" }) }],
@@ -899,6 +1113,7 @@ describe("groupTargetFacets", () => {
 	it("projects a head target: clone ref undefined, display ref null (HEAD-tracked), commit is the resolved sha", () => {
 		const group: EntryGroup = {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: null,
 			constrained: false,
 			members: [{ key: "owner/repo/a", entry: makeEntry({ ref: null }) }],
@@ -915,6 +1130,7 @@ describe("groupTargetFacets", () => {
 	it("keeps the branch clone ref (undefined) distinct from the display ref (version intent)", () => {
 		const group: EntryGroup = {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: "main",
 			constrained: false,
 			members: [{ key: "owner/repo/a", entry: makeEntry({ ref: "main" }) }],
@@ -930,6 +1146,7 @@ describe("groupTargetFacets", () => {
 	it("agrees with the member move: displayRef equals cloneRef ?? member.ref for every reachable arm (grouping invariant)", () => {
 		const constrainedGroup: EntryGroup = {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: "^1.2.3",
 			constrained: true,
 			members: [
@@ -947,12 +1164,14 @@ describe("groupTargetFacets", () => {
 		};
 		const branchGrp: EntryGroup = {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: "main",
 			constrained: false,
 			members: [{ key: "owner/repo/a", entry: makeEntry({ ref: "main" }) }],
 		};
 		const headGrp: EntryGroup = {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: null,
 			constrained: false,
 			members: [{ key: "owner/repo/a", entry: makeEntry({ ref: null }) }],
@@ -1178,6 +1397,7 @@ describe("processGroupUpdate", () => {
 	): EntryGroup {
 		return {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: "main",
 			constrained: false,
 			members,
@@ -1389,6 +1609,7 @@ describe("processGroupUpdate", () => {
 		];
 		const group: EntryGroup = {
 			cloneUrl: REPO_URL,
+			releasable: null,
 			versionIntent: "^1.2.3",
 			constrained: true,
 			members,

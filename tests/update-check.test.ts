@@ -258,6 +258,28 @@ describe("checkForUpdate", () => {
 			expect(result).toEqual({ status: "newer-tags", tags: ["v4.10.0"] });
 		});
 
+		it("tells a pin of its folder's newer tags, oldest first by version, not by their place in the list", async () => {
+			mockLsRemote({
+				probe: buildRefProbeOutput({
+					tag: { ref: "v0.2.8", sha: INSTALLED_SHA },
+				}),
+				tags: buildTagsOutput([
+					{ sha: OTHER_SHA, tag: "laravel/v0.10.0" },
+					{ sha: OTHER_SHA, tag: "laravel/v0.2.9" },
+					{ sha: INSTALLED_SHA, tag: "v0.2.8" },
+					{ sha: OTHER_SHA, tag: "v0.2.9" },
+				]),
+			});
+			const entry = makeEntry({ ref: "v0.2.8", commit: INSTALLED_SHA });
+
+			const result = await checkForUpdate("owner/repo/laravel", entry);
+
+			expect(result).toEqual({
+				status: "newer-tags",
+				tags: ["laravel/v0.2.9", "laravel/v0.10.0"],
+			});
+		});
+
 		it("classifies a real semver tag (v4.9.0) and returns up-to-date at the latest tag", async () => {
 			mockLsRemote({
 				probe: buildRefProbeOutput({
@@ -286,7 +308,8 @@ describe("checkForUpdate", () => {
 
 			const result = await checkForUpdate("owner/repo", entry);
 
-			expect(result).toEqual({ status: "newer-tags", tags: ["release-2.0"] });
+			// A pin with no version inside it is told of no newer tags.
+			expect(result).toEqual({ status: "up-to-date" });
 		});
 
 		it("issues the probe first, then a single ls-remote --tags call, for a tag ref", async () => {
@@ -320,21 +343,21 @@ describe("checkForUpdate", () => {
 		it("filters out dereferenced tag entries (^{}) on the tag path", async () => {
 			mockLsRemote({
 				probe: buildRefProbeOutput({
-					tag: { ref: "v1.0", sha: INSTALLED_SHA },
+					tag: { ref: "v1.0.0", sha: INSTALLED_SHA },
 				}),
 				tags:
 					[
-						`${INSTALLED_SHA}\trefs/tags/v1.0`,
-						`${INSTALLED_SHA}\trefs/tags/v1.0^{}`,
-						`${OTHER_SHA}\trefs/tags/v2.0`,
-						`${OTHER_SHA}\trefs/tags/v2.0^{}`,
+						`${INSTALLED_SHA}\trefs/tags/v1.0.0`,
+						`${INSTALLED_SHA}\trefs/tags/v1.0.0^{}`,
+						`${OTHER_SHA}\trefs/tags/v2.0.0`,
+						`${OTHER_SHA}\trefs/tags/v2.0.0^{}`,
 					].join("\n") + "\n",
 			});
-			const entry = makeEntry({ ref: "v1.0", commit: INSTALLED_SHA });
+			const entry = makeEntry({ ref: "v1.0.0", commit: INSTALLED_SHA });
 
 			const result = await checkForUpdate("owner/repo", entry);
 
-			expect(result).toEqual({ status: "newer-tags", tags: ["v2.0"] });
+			expect(result).toEqual({ status: "newer-tags", tags: ["v2.0.0"] });
 		});
 	});
 
@@ -342,21 +365,21 @@ describe("checkForUpdate", () => {
 		it("resolves to the tag when both a branch and a tag named {ref} exist (tiebreak)", async () => {
 			mockLsRemote({
 				probe: buildRefProbeOutput({
-					head: { ref: "v4", sha: REMOTE_SHA },
-					tag: { ref: "v4", sha: INSTALLED_SHA },
+					head: { ref: "v4.0.0", sha: REMOTE_SHA },
+					tag: { ref: "v4.0.0", sha: INSTALLED_SHA },
 				}),
 				tags: buildTagsOutput([
-					{ sha: INSTALLED_SHA, tag: "v4" },
-					{ sha: OTHER_SHA, tag: "v5" },
+					{ sha: INSTALLED_SHA, tag: "v4.0.0" },
+					{ sha: OTHER_SHA, tag: "v5.0.0" },
 				]),
 			});
-			const entry = makeEntry({ ref: "v4", commit: INSTALLED_SHA });
+			const entry = makeEntry({ ref: "v4.0.0", commit: INSTALLED_SHA });
 
 			const result = await checkForUpdate("owner/repo", entry);
 
 			// Tag path result (newer-tags), NOT a branch-tip comparison
 			// (which would be update-available with remoteCommit REMOTE_SHA).
-			expect(result).toEqual({ status: "newer-tags", tags: ["v5"] });
+			expect(result).toEqual({ status: "newer-tags", tags: ["v5.0.0"] });
 		});
 
 		it("runs the --tags call on the tag path when both branch and tag exist", async () => {

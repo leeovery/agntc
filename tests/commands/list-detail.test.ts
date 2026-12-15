@@ -121,6 +121,24 @@ describe("detailActions", () => {
 			]);
 		});
 
+		it("offers Change version for an install at a folder's own tag", async () => {
+			offer(
+				makeInput({
+					entry: { ref: "laravel/v0.2.9", constraint: "^0.2.8" },
+					updateStatus: {
+						status: "constrained-up-to-date",
+						latestOverall: null,
+					},
+				}),
+			);
+
+			expect(actions).toEqual([
+				{ value: "change-version", label: "Change version" },
+				{ value: "remove", label: "Remove" },
+				{ value: "back", label: "Back" },
+			]);
+		});
+
 		it("offers Change version for newer-tags on a tag-pinned install", async () => {
 			offer(
 				makeInput({

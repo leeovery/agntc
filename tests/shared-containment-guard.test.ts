@@ -76,6 +76,7 @@ describe("shared sourceSubpath containment guard — both clone entry points", (
 		};
 		const group: EntryGroup = {
 			cloneUrl: "https://github.com/owner/repo.git",
+			releasable: null,
 			versionIntent: "main",
 			constrained: false,
 			members: [member],
@@ -127,6 +128,7 @@ describe("shared sourceSubpath containment guard — both clone entry points", (
 		const { outcomes } = await processGroupUpdate(
 			{
 				cloneUrl: "https://github.com/owner/repo.git",
+				releasable: null,
 				versionIntent: "main",
 				constrained: false,
 				members: [member],
@@ -160,6 +162,7 @@ describe("shared sourceSubpath containment guard — both clone entry points", (
 		const { outcomes } = await processGroupUpdate(
 			{
 				cloneUrl: "https://github.com/owner/repo.git",
+				releasable: null,
 				versionIntent: "main",
 				constrained: false,
 				members: [member],

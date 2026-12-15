@@ -1,3 +1,4 @@
+import { rcompare } from "semver";
 import { errorMessage, gitErrorCause } from "../errors.js";
 import { fetchRemoteTagRefs, type TagRef } from "../git-utils.js";
 import { keyHead, type UpdateRun } from "../key-update.js";
@@ -7,7 +8,8 @@ import {
 	versionUnchangedRow,
 } from "../list-render.js";
 import type { Manifest, ManifestEntry } from "../manifest.js";
-import { deriveCloneUrlFromKey } from "../source-parser.js";
+import { itemTags, tagVersion } from "../release-tags.js";
+import { deriveCloneUrlFromKey, entryItemPath } from "../source-parser.js";
 import type { Detail, Row, Status } from "../terminal/types.js";
 import type { Ui } from "../ui.js";
 import type { GroupMember } from "../update-groups.js";
@@ -48,11 +50,7 @@ export async function executeChangeVersionAction(
 		return { key, change: null };
 	};
 
-	const fetched = await fetchVersions(
-		key,
-		deriveCloneUrlFromKey(key, entry.cloneUrl),
-		run.ui,
-	);
+	const fetched = await fetchVersions(member, run.ui);
 	if ("cause" in fetched) {
 		return unchanged("attention", {
 			label: "couldn't fetch its versions — left untouched",
@@ -107,22 +105,32 @@ export async function executeChangeVersionAction(
 }
 
 /**
- * The remote's tags, newest first, or why they couldn't be listed: a network
- * round-trip, under progress that clears.
+ * The entry's tags, its releasable's or else the plain ones, newest first by
+ * version, or why they couldn't be listed: a network round-trip, under
+ * progress that clears.
  */
 async function fetchVersions(
-	key: string,
-	url: string,
+	{ key, entry }: GroupMember,
 	ui: Ui,
 ): Promise<{ tags: TagRef[] } | { cause: string }> {
 	const fetching = ui
 		.block([])
 		.task({ text: `fetching the versions of ${key}…` });
 	try {
-		return { tags: [...(await fetchRemoteTagRefs(url))].reverse() };
+		const listed = await fetchRemoteTagRefs(
+			deriveCloneUrlFromKey(key, entry.cloneUrl),
+		);
+		return { tags: newestFirst(itemTags(listed, entryItemPath(key, entry))) };
 	} catch (err: unknown) {
 		return { cause: gitErrorCause(errorMessage(err)) };
 	} finally {
 		fetching.clear();
 	}
+}
+
+/** Version tags by the version inside each, newest first; ties keep their order. */
+function newestFirst(tags: TagRef[]): TagRef[] {
+	return [...tags].sort((a, b) =>
+		rcompare(tagVersion(a.tag)!, tagVersion(b.tag)!),
+	);
 }

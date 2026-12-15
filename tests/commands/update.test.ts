@@ -33,6 +33,9 @@ vi.mock("../../src/update-check.js", async (importOriginal) => {
 		// categorizeMember stays REAL so a mocked/bridged target is classified by the
 		// production rule against each member's own installed commit.
 		resolveGroupTarget: vi.fn(),
+		// No repo's tags are listed, so every entry groups as it would with
+		// no folder tags, and each group resolves through the mock above.
+		listTagsOnce: vi.fn(async () => new Map()),
 		categorizeMember: actual.categorizeMember,
 		hasOutOfConstraintVersion: actual.hasOutOfConstraintVersion,
 	};
@@ -112,6 +115,7 @@ import {
 import { nukeManifestFiles } from "../../src/nuke-files.js";
 import { checkUnmanagedConflicts } from "../../src/unmanaged-check.js";
 import {
+	categorizeMember,
 	checkForUpdate,
 	type GroupTarget,
 	resolveGroupTarget,
@@ -599,6 +603,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "repo-a"),
 							group("owner/repo-b", "HEAD", "repo-b"),
@@ -693,7 +698,7 @@ describe("update command", () => {
 			expect(mockNukeManifestFiles).not.toHaveBeenCalled();
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "v1.0", "repo")]],
+					subjects: [[], [group("owner/repo", "v1.0", "repo")]],
 					rows: [newerTags("owner/repo", "v1.0")],
 					next: [
 						{
@@ -722,7 +727,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "repo")]],
+					subjects: [[], [group("owner/repo", "HEAD", "repo")]],
 					rows: [notChecked("owner/repo", "HEAD", "network timeout")],
 					tally: closed({ notChecked: 1 }),
 				}),
@@ -742,7 +747,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("nuxt/ui", "v4", "ui")]],
+					subjects: [[], [group("nuxt/ui", "v4", "ui")]],
 					rows: [upToDate("nuxt/ui", "v4")],
 					tally: closed({ upToDate: 1 }),
 				}),
@@ -898,6 +903,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "repo-a"),
 							group("owner/repo-b", "HEAD", "repo-b"),
@@ -1046,7 +1052,8 @@ describe("update command", () => {
 				{ text: "checking for updates…" },
 				{ subject: "owner/repo", meta: "HEAD", text: "updating to bbbbbbb…" },
 			]);
-			const [checking, updating] = ui.blocks[0]!.tasks;
+			const [checking] = ui.blocks[0]!.tasks;
+			const [updating] = ui.blocks[1]!.tasks;
 			expect(checking!.clear).toHaveBeenCalledOnce();
 			expect(updating!.settle).toHaveBeenCalledOnce();
 		});
@@ -1382,6 +1389,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/cf", "HEAD", "cf"),
 							group("owner/ab", "HEAD", "ab"),
@@ -1495,6 +1503,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "repo-a"),
 							group("owner/repo-b", "HEAD", "repo-b"),
@@ -1526,12 +1535,12 @@ describe("update command", () => {
 			await runUpdate(undefined, {}, ui);
 
 			// The group-of-one spins in its row's place, then settles into it.
-			expect(ui.blocks[0]!.tasks[1]!.settle.mock.calls).toEqual([
+			expect(ui.blocks[1]!.tasks[0]!.settle.mock.calls).toEqual([
 				[updated("owner/repo", "HEAD", HASHES, ["repo", "skill"])],
 			]);
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "repo")]],
+					subjects: [[], [group("owner/repo", "HEAD", "repo")]],
 					rows: [updated("owner/repo", "HEAD", HASHES, ["repo", "skill"])],
 					tally: closed({ updated: 1 }),
 				}),
@@ -1569,7 +1578,7 @@ describe("update command", () => {
 			// one already current hang under it, each with its own glyph.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "b")]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "b")]],
 					rows: [
 						{
 							status: "done",
@@ -1607,7 +1616,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "repo")]],
+					subjects: [[], [group("owner/repo", "HEAD", "repo")]],
 					rows: [
 						stopped("owner/repo", "HEAD", HASHES, "failed", [
 							"repo",
@@ -1676,7 +1685,7 @@ describe("update command", () => {
 			// glyph and reason under it, their remedies under Next.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "b", "c")]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "b", "c")]],
 					rows: [
 						{
 							status: "failed",
@@ -1754,6 +1763,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[group("owner/repo-a", "HEAD", "repo-a"), local("/local/path")],
 					],
 					rows: [LOCAL_ROW, A_ROW],
@@ -1874,6 +1884,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/updatable", "HEAD", "updatable"),
 							group("owner/pinned", "v1.0", "pinned"),
@@ -1946,7 +1957,7 @@ describe("update command", () => {
 			});
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^1.0", "a", "b")]],
+					subjects: [[], [group("owner/repo", "^1.0", "a", "b")]],
 					rows: [
 						updated(
 							"owner/repo",
@@ -2089,6 +2100,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo", "HEAD", "1", "2", "3", "4", "5", "6", "7"),
 							group("owner/other", "HEAD", "other"),
@@ -2126,6 +2138,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[group("owner/repo", "v1.0", "zeta", "web", "alpha", "tools")],
 					],
 					rows: [newerTags("owner/repo", "v1.0")],
@@ -2193,7 +2206,7 @@ describe("update command", () => {
 			// ONE row carrying the shared probe reason — no per-member enumeration.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "b", "c")]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "b", "c")]],
 					rows: [notChecked("owner/repo", "HEAD", REASON)],
 					tally: closed({ notChecked: 3 }),
 				}),
@@ -2235,7 +2248,7 @@ describe("update command", () => {
 			// ONE row carrying the shared constraint.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^2.0", "a", "b")]],
+					subjects: [[], [group("owner/repo", "^2.0", "a", "b")]],
 					rows: [noMatch("owner/repo", "^2.0")],
 					tally: closed({ notChecked: 2 }),
 				}),
@@ -2261,6 +2274,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo@^1.2.3", "^1.2.3", "a"),
 							group("owner/repo@v2.0.0", "v2.0.0", "b"),
@@ -2293,7 +2307,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "b", "c")]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "b", "c")]],
 					rows: [
 						{
 							status: "done",
@@ -2819,7 +2833,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "repo")]],
+					subjects: [[], [group("owner/repo", "HEAD", "repo")]],
 					rows: [
 						stopped("owner/repo", "HEAD", HASHES, "not updated", [
 							"repo",
@@ -2972,6 +2986,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "repo-a"),
 							group("owner/repo-b", "HEAD", "repo-b"),
@@ -3121,6 +3136,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "repo-a"),
 							group("owner/repo-b", "HEAD", "repo-b"),
@@ -3178,6 +3194,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "repo-a"),
 							group("owner/repo-b", "HEAD", "repo-b"),
@@ -3274,6 +3291,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-current", "HEAD", "repo-current"),
 							group("owner/repo-a", "HEAD", "repo-a"),
@@ -3453,7 +3471,7 @@ describe("update command", () => {
 			// into it; the tally still counts the N failed outcomes.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "b", "c")]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "b", "c")]],
 					rows: [
 						cloneFailed(
 							"owner/repo",
@@ -3467,7 +3485,7 @@ describe("update command", () => {
 					tally: closed({ failed: 3 }),
 				}),
 			);
-			expect(ui.blocks[0]!.tasks[1]!.settle).toHaveBeenCalledOnce();
+			expect(ui.blocks[1]!.tasks[0]!.settle).toHaveBeenCalledOnce();
 		});
 
 		it("mutates no manifest state for the clone-failed group", async () => {
@@ -3535,6 +3553,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "x", "y"),
 							group("owner/repo-b", "HEAD", "m", "n"),
@@ -3592,7 +3611,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "repo")]],
+					subjects: [[], [group("owner/repo", "HEAD", "repo")]],
 					rows: [cloneFailed("owner/repo", "HEAD", "git clone failed", "repo")],
 					tally: closed({ failed: 1 }),
 				}),
@@ -3641,7 +3660,7 @@ describe("update command", () => {
 			// reason, never one line per member.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "b", "c")]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "b", "c")]],
 					rows: [notChecked("owner/repo", "HEAD", PROBE_REASON)],
 					tally: closed({ notChecked: 3 }),
 				}),
@@ -3847,6 +3866,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "repo-a"),
 							group("owner/repo-b", "HEAD", "repo-b"),
@@ -3897,7 +3917,7 @@ describe("update command", () => {
 			// Drawn as needing attention (!), never failed (✗).
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^2.0", "repo")]],
+					subjects: [[], [group("owner/repo", "^2.0", "repo")]],
 					rows: [noMatch("owner/repo", "^2.0")],
 					tally: closed({ notChecked: 1 }),
 				}),
@@ -4157,6 +4177,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/uptodate", "HEAD", "uptodate"),
 							group("owner/newer", "v1.0", "newer"),
@@ -4452,7 +4473,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "swift")]],
+					subjects: [[], [group("owner/repo", "HEAD", "swift")]],
 					rows: [updated("owner/repo", "HEAD", HASHES, ["swift", "skill"])],
 					notes: [
 						sentence(
@@ -4462,7 +4483,7 @@ describe("update command", () => {
 					tally: closed({ updated: 1 }),
 				}),
 			);
-			const [, updating] = ui.blocks[0]!.tasks;
+			const [updating] = ui.blocks[1]!.tasks;
 			expect(ui.note.mock.invocationCallOrder[0]).toBeLessThan(
 				updating!.settle.mock.invocationCallOrder[0]!,
 			);
@@ -5444,12 +5465,16 @@ describe("update command", () => {
 				files: [".claude/skills/my-skill/"],
 			});
 			mockReadManifestOrExit.mockResolvedValue({ "owner/repo": entry });
-			mockCheckForUpdate.mockResolvedValue({
-				status: "constrained-update-available",
-				tag: "v1.4.0",
-				commit: REMOTE_SHA,
-				latestOverall: null,
-			});
+			// The check categorizes as checkForUpdate does, against a target
+			// resolving below the installed version.
+			mockCheckForUpdate.mockResolvedValue(
+				categorizeMember(entry, {
+					kind: "constrained",
+					tag: "v1.4.0",
+					commit: REMOTE_SHA,
+					latestOverall: null,
+				}),
+			);
 
 			await runUpdate("owner/repo", {}, ui);
 
@@ -5636,7 +5661,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^1.0", "repo")]],
+					subjects: [[], [group("owner/repo", "^1.0", "repo")]],
 					rows: [upToDate("owner/repo", "^1.0")],
 					tally: closed({ upToDate: 1 }),
 				}),
@@ -5661,7 +5686,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^2.0", "repo")]],
+					subjects: [[], [group("owner/repo", "^2.0", "repo")]],
 					rows: [noMatch("owner/repo", "^2.0")],
 					tally: closed({ notChecked: 1 }),
 				}),
@@ -5728,6 +5753,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "^1.0", "repo-a"),
 							group("owner/repo-b", "^2.0", "repo-b"),
@@ -5836,6 +5862,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/constrained", "^1.0", "constrained"),
 							group("owner/branch", "HEAD", "branch"),
@@ -5911,6 +5938,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "HEAD", "repo-a"),
 							group("owner/repo-b", "v1.0", "repo-b"),
@@ -6000,6 +6028,7 @@ describe("update command", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo-a", "^1.0", "repo-a"),
 							group("owner/repo-b", "^2.0", "repo-b"),
@@ -6044,7 +6073,7 @@ describe("update command", () => {
 			// The never-downgraded member is demoted to up to date.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^1.0", "repo")]],
+					subjects: [[], [group("owner/repo", "^1.0", "repo")]],
 					rows: [upToDate("owner/repo", "^1.0")],
 					tally: closed({ upToDate: 1 }),
 				}),
@@ -6077,7 +6106,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^1.0", "repo")]],
+					subjects: [[], [group("owner/repo", "^1.0", "repo")]],
 					rows: [
 						updated("owner/repo", "^1.0", { from: "v1.2.3", to: "v1.3.0" }, [
 							"repo",
@@ -6165,7 +6194,7 @@ describe("update command", () => {
 
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "repo")]],
+					subjects: [[], [group("owner/repo", "HEAD", "repo")]],
 					rows: [
 						stopped("owner/repo", "HEAD", HASHES, "failed", [
 							"repo",
@@ -6242,7 +6271,7 @@ describe("update command", () => {
 			// the row's move.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^1.0", "repo")]],
+					subjects: [[], [group("owner/repo", "^1.0", "repo")]],
 					rows: [
 						updated("owner/repo", "^1.0", { from: "v1.2.3", to: "v1.3.0" }, [
 							"repo",
@@ -6260,6 +6289,55 @@ describe("update command", () => {
 					tally: closed({ updated: 1 }),
 				}),
 			);
+		});
+
+		it("all-mode names no newer version outside the constraint for a group whose members all failed", async () => {
+			mockReadManifestOrExit.mockResolvedValue({
+				"owner/repo": makeEntry({
+					ref: "v1.2.3",
+					commit: INSTALLED_SHA,
+					constraint: "^1.0",
+					files: [".claude/skills/my-skill/"],
+				}),
+			});
+			mockCheckForUpdate.mockResolvedValue({
+				status: "constrained-update-available",
+				tag: "v1.3.0",
+				commit: REMOTE_SHA,
+				latestOverall: "v2.0.0",
+			});
+			mockCloneSource.mockRejectedValue(new Error("git clone failed"));
+
+			await runUpdate(undefined, {}, ui).catch(() => {});
+
+			expect(drawn().next).toEqual([]);
+		});
+
+		it("all-mode names a group's newer version outside the constraint for its members at the target alone", async () => {
+			const member = (ref: string) =>
+				makeEntry({
+					ref,
+					commit: INSTALLED_SHA,
+					constraint: "^1.0",
+					files: [".claude/skills/a/"],
+				});
+			mockReadManifestOrExit.mockResolvedValue({
+				"owner/repo/a": member("v1.3.0"),
+				"owner/repo/b": member("v1.2.3"),
+			});
+			mockResolveGroupTarget.mockResolvedValue({
+				kind: "constrained",
+				tag: "v1.3.0",
+				commit: REMOTE_SHA,
+				latestOverall: "v2.0.0",
+			});
+			mockCloneSource.mockRejectedValue(new Error("git clone failed"));
+
+			await runUpdate(undefined, {}, ui).catch(() => {});
+
+			expect(drawn().next).toEqual([
+				upgrade("owner/repo", "v1.3.0", "v2.0.0", "npx agntc add owner/repo/a"),
+			]);
 		});
 
 		it("omits info section in batch mode when no out-of-constraint versions exist", async () => {
@@ -6634,7 +6712,7 @@ describe("update command", () => {
 			// (constraint: ...) tail.
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "^1.0", "a", "b")]],
+					subjects: [[], [group("owner/repo", "^1.0", "a", "b")]],
 					rows: [upToDate("owner/repo", "^1.0")],
 					next: [
 						upgrade(
@@ -6814,7 +6892,7 @@ describe("a bare `failed` draws failed on every layout", () => {
 
 		expect(drawn()).toEqual(
 			screen({
-				subjects: [[group("owner/repo", "HEAD", "a", "b")]],
+				subjects: [[], [group("owner/repo", "HEAD", "a", "b")]],
 				rows: [
 					{
 						status: "failed",
@@ -7249,7 +7327,7 @@ describe("a key naming several entries", () => {
 
 		expect(drawn()).toEqual(
 			screen({
-				subjects: [[group("owner/repo", "HEAD", "a", "b")]],
+				subjects: [[], [group("owner/repo", "HEAD", "a", "b")]],
 				rows: [
 					updated("owner/repo", "HEAD", HASHES, ["a", "skill"], ["b", "skill"]),
 				],
@@ -7298,7 +7376,7 @@ describe("a key naming several entries", () => {
 		// stays off. Each skill moves to the key add gives it.
 		expect(drawn()).toEqual(
 			screen({
-				subjects: [[group("owner/repo", "HEAD", "x", "y")]],
+				subjects: [[], [group("owner/repo", "HEAD", "x", "y")]],
 				rows: [
 					updated(
 						"owner/repo",
@@ -7393,6 +7471,7 @@ describe("a key naming several entries", () => {
 		expect(drawn()).toEqual(
 			screen({
 				subjects: [
+					[],
 					[group("owner/one", "HEAD", "a"), group("owner/two", "HEAD", "b")],
 				],
 				rows: [
@@ -7617,11 +7696,10 @@ describe("an entry gone upstream", () => {
 	/** Asked while the group's own task spun, the terminal pausing it to ask. */
 	function askedWhileSpinning(): void {
 		const asked = ui.confirm.mock.invocationCallOrder[0]!;
-		const updating = ui.blocks[0]!.tasks.at(-1)!;
+		const rows = ui.blocks.filter(({ tasks }) => tasks.length > 0).at(-1)!;
+		const updating = rows.tasks.at(-1)!;
 		expect(updating.settle.mock.invocationCallOrder[0]).toBeGreaterThan(asked);
-		expect(ui.blocks[0]!.task.mock.invocationCallOrder.at(-1)).toBeLessThan(
-			asked,
-		);
+		expect(rows.task.mock.invocationCallOrder.at(-1)).toBeLessThan(asked);
 	}
 
 	function recordOrder(): string[] {
@@ -7755,7 +7833,7 @@ describe("an entry gone upstream", () => {
 			askedWhileSpinning();
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "go")], [ASKED]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "go")], [ASKED]],
 					rows: [KEPT_BESIDE_A],
 					tally: closed({ updated: 1, kept: 1 }),
 				}),
@@ -7810,7 +7888,7 @@ describe("an entry gone upstream", () => {
 			expect(Object.keys(written)).toEqual(["owner/repo/a"]);
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "go")], [ASKED]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "go")], [ASKED]],
 					rows: [
 						updated(
 							"owner/repo",
@@ -8048,6 +8126,7 @@ describe("a pack taking over loose skills from its own source", () => {
 		expect(drawn()).toEqual(
 			screen({
 				subjects: [
+					[],
 					[
 						group("owner/repo@HEAD", "HEAD", "tools", "a"),
 						group("owner/repo@main", "main", "a"),
@@ -8143,6 +8222,7 @@ describe("a pack taking over loose skills from its own source", () => {
 			expect(drawn()).toEqual(
 				screen({
 					subjects: [
+						[],
 						[
 							group("owner/repo@main", "main", "a"),
 							group("owner/repo@HEAD", "HEAD", "tools", "a"),
@@ -8244,7 +8324,7 @@ describe("a pack taking over loose skills from its own source", () => {
 			);
 			expect(drawn()).toEqual(
 				screen({
-					subjects: [[group("owner/repo", "HEAD", "a", "tools")]],
+					subjects: [[], [group("owner/repo", "HEAD", "a", "tools")]],
 					rows: [
 						{
 							status: "failed",
