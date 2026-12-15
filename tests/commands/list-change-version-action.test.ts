@@ -324,7 +324,23 @@ describe("executeChangeVersionAction", () => {
 			)!.select.mock.calls[0]!;
 			expect(
 				prompt.options.map((option) => ("label" in option ? option.label : "")),
-			).toEqual(["v0.10.0", "v0.2.0"]);
+			).toEqual(["v0.10.0", "v0.2.0", "release-1"]);
+		});
+
+		it("offers a plain-tag repo's tags with no version inside after its versions, last listed first", async () => {
+			mockFetchTagRefs.mockResolvedValue(
+				tagsAt("latest", "release-1.0", "v1.0", "v1.0.0", "v1.1", "v2.0.0"),
+			);
+			picks(null);
+
+			await change("owner/repo", makeEntry({ ref: "v1.0.0" }));
+
+			const [, prompt] = ui.blocks.find(
+				({ select }) => select.mock.calls.length > 0,
+			)!.select.mock.calls[0]!;
+			expect(
+				prompt.options.map((option) => ("label" in option ? option.label : "")),
+			).toEqual(["v2.0.0", "v1.0.0", "v1.1", "v1.0", "release-1.0", "latest"]);
 		});
 
 		it("changes nothing and draws nothing when cancelled", async () => {

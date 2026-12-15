@@ -24,6 +24,7 @@ import {
 } from "../key-update.js";
 import type { Manifest, ManifestEntry } from "../manifest.js";
 import { readManifestOrExit } from "../manifest.js";
+import { tagVersion } from "../release-tags.js";
 import { resolveTargetKeys } from "../resolve-target-keys.js";
 import { projectScope, type Scope, type ScopeName } from "../scope.js";
 import {
@@ -568,9 +569,11 @@ function categorizeGroups(resolved: ResolvedGroup[]): CategorizedGroups {
  * !== null iff out of constraint), and collapses to a SINGLE info keyed by its
  * {@link groupLabel} — so an N-member group yields one item, not N, while
  * two distinct-intent groups of one repo keep their own @intent items. It
- * names the target as current, so it speaks only for the members the run's
- * `outcomes` left at the target, and carries their re-add commands
- * ({@link groupReAddCommands}); a group with none there has no item.
+ * speaks only for the members the run's `outcomes` left at the target's
+ * version, in whatever tag holds it, and carries their re-add commands
+ * ({@link groupReAddCommands}); a group with none there has no item. It names
+ * as current the tag those members are on: the target, unless they all sit
+ * on one other tag of its version.
  */
 function groupOutOfConstraintInfo(
 	{ group, target }: ResolvedGroup,
@@ -581,18 +584,22 @@ function groupOutOfConstraintInfo(
 	if (target.kind !== "constrained" || target.latestOverall === null) {
 		return null;
 	}
+	const atTarget = tagVersion(target.tag);
 	const members = group.members.flatMap((member) => {
 		const after = memberAfter(member, outcomes);
-		return after?.entry.ref === target.tag ? [after] : [];
+		const version = after?.entry.ref ? tagVersion(after.entry.ref) : null;
+		return after !== null && version !== null && version === atTarget
+			? [after]
+			: [];
 	});
 	if (members.length === 0) {
 		return null;
 	}
+	const refs = new Set(members.map(({ entry }) => entry.ref!));
 	return {
 		subject: groupLabel(group, groups),
-		// POST-BUMP current for every member: the group's resolved
-		// best-within-constraint tag (the version this run lands the group on).
-		current: target.tag,
+		// POST-BUMP current: the version this run left the members on.
+		current: refs.size === 1 ? [...refs][0]! : target.tag,
 		latestOverall: target.latestOverall,
 		commands: groupReAddCommands(members, scope),
 	};

@@ -8,7 +8,7 @@ import {
 	versionUnchangedRow,
 } from "../list-render.js";
 import type { Manifest, ManifestEntry } from "../manifest.js";
-import { itemTags, tagVersion } from "../release-tags.js";
+import { itemTags, releasableOf, tagVersion } from "../release-tags.js";
 import { deriveCloneUrlFromKey, entryItemPath } from "../source-parser.js";
 import type { Detail, Row, Status } from "../terminal/types.js";
 import type { Ui } from "../ui.js";
@@ -105,9 +105,8 @@ export async function executeChangeVersionAction(
 }
 
 /**
- * The entry's tags, its releasable's or else the plain ones, newest first by
- * version, or why they couldn't be listed: a network round-trip, under
- * progress that clears.
+ * The versions the entry can change to ({@link versionsOf}), or why they
+ * couldn't be listed: a network round-trip, under progress that clears.
  */
 async function fetchVersions(
 	{ key, entry }: GroupMember,
@@ -120,12 +119,26 @@ async function fetchVersions(
 		const listed = await fetchRemoteTagRefs(
 			deriveCloneUrlFromKey(key, entry.cloneUrl),
 		);
-		return { tags: newestFirst(itemTags(listed, entryItemPath(key, entry))) };
+		return { tags: versionsOf(listed, entryItemPath(key, entry)) };
 	} catch (err: unknown) {
 		return { cause: gitErrorCause(errorMessage(err)) };
 	} finally {
 		fetching.clear();
 	}
+}
+
+/**
+ * The tags of the item at `path`, newest first by version: its releasable's
+ * alone, else the plain tags, then the tags with no version inside, last
+ * listed first, as a repo without folder tags always offered them.
+ */
+function versionsOf(listed: TagRef[], path: string): TagRef[] {
+	const versioned = newestFirst(itemTags(listed, path));
+	if (releasableOf(listed, path) !== null) {
+		return versioned;
+	}
+	const unversioned = listed.filter(({ tag }) => tagVersion(tag) === null);
+	return [...versioned, ...unversioned.reverse()];
 }
 
 /** Version tags by the version inside each, newest first; ties keep their order. */

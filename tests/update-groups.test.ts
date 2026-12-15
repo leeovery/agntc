@@ -1051,6 +1051,46 @@ describe("one tag listing a run", () => {
 		expect(lsRemote).not.toHaveBeenCalled();
 	});
 
+	it("probes a ref the listing lacks, reaching a branch named like a version", async () => {
+		vi.mocked(lsRemote).mockResolvedValue({
+			stdout: `${SHA_TGT}\trefs/heads/v9.0.0\n`,
+			stderr: "",
+		});
+		const group = firstGroup({
+			"owner/repo/a": makeEntry({ ref: "v9.0.0", commit: SHA_CUR }),
+		});
+
+		const target = await resolveGroupTarget(group, {
+			ok: true,
+			tags: FOLDER_TAGS,
+		});
+
+		expect(target).toEqual({ kind: "branch", resolvedSha: SHA_TGT });
+		expect(vi.mocked(lsRemote).mock.calls).toEqual([
+			[[REPO_URL, "refs/heads/v9.0.0", "refs/tags/v9.0.0"]],
+		]);
+		expect(fetchRemoteTagRefs).not.toHaveBeenCalled();
+	});
+
+	it("takes a ref the listing holds as a tag, with no probe", async () => {
+		const group = firstGroup({
+			"owner/repo/laravel": makeEntry({ ref: "v0.2.8", commit: SHA_CUR }),
+		});
+
+		const target = await resolveGroupTarget(group, {
+			ok: true,
+			tags: FOLDER_TAGS,
+		});
+
+		expect(target).toEqual({
+			kind: "tag",
+			tag: "v0.2.8",
+			newerTags: ["laravel/v0.2.9"],
+		});
+		expect(lsRemote).not.toHaveBeenCalled();
+		expect(fetchRemoteTagRefs).not.toHaveBeenCalled();
+	});
+
 	it("lists no repo whose entries track HEAD or a branch, or are local", async () => {
 		const listings = await listTagsOnce(
 			makeManifest({

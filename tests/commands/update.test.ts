@@ -6340,6 +6340,48 @@ describe("update command", () => {
 			]);
 		});
 
+		it.each([
+			{
+				ref: "1.2.3",
+				tag: "v1.2.3",
+				latest: "v2.0.0",
+				key: "owner/repo/a",
+			},
+			{
+				ref: "v0.2.8",
+				tag: "laravel/v0.2.8",
+				latest: "laravel/v0.3.0",
+				key: "owner/repo/laravel",
+			},
+		])("all-mode names the newer version outside the constraint for a member at $tag's version as $ref", async ({
+			ref,
+			tag,
+			latest,
+			key,
+		}) => {
+			mockReadManifestOrExit.mockResolvedValue({
+				[key]: makeEntry({
+					ref,
+					commit: INSTALLED_SHA,
+					constraint: "^0.2.8",
+					files: [".claude/skills/a/"],
+				}),
+			});
+			mockResolveGroupTarget.mockResolvedValue({
+				kind: "constrained",
+				tag,
+				commit: REMOTE_SHA,
+				latestOverall: latest,
+			});
+
+			await runUpdate(undefined, {}, ui);
+
+			expect(mockCloneSource).not.toHaveBeenCalled();
+			expect(drawn().next).toEqual([
+				upgrade("owner/repo", ref, latest, `npx agntc add ${key}`),
+			]);
+		});
+
 		it("omits info section in batch mode when no out-of-constraint versions exist", async () => {
 			const entry = makeEntry({
 				ref: "v1.2.3",
