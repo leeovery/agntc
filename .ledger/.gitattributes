@@ -1,0 +1,3 @@
+record.jsonl merge=union
+sessions/** merge=union
+people.toml merge=union

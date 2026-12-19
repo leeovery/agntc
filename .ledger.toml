@@ -1,3 +1,2 @@
-format = 3
-owner = "Lee"
+format = 8
 frozen = [".ledger/history/"]

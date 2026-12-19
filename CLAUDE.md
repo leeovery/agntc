@@ -117,7 +117,7 @@ The design record is kept with Ledger, in `.ledger/`: the decisions, questions a
 - **`.ledger/roadmap.md`**: Next, decided work queued; Later, what's possible, such as the ideas from Workflows' inbox.
 - **`.ledger/specs/`**: a spec for a piece of work too big to build from its decisions alone, citing them. Once built it moves to `specs/built/`, frozen. Each completed Workflows unit's spec is there already, with v2's design and its terminal UI's.
 - **`.ledger/record.jsonl`**: the record. Each entry from Workflows keeps its old id in `origin.was`.
-- **`.ledger/sessions/<date>.md`**: one file per day agntc's design is talked about.
+- **`.ledger/sessions/<year>/<month>/<day>-<person id>.md`**: one file per person for each day agntc's design is talked about.
 - **`.ledger/history/`**: Workflows' discussion and investigation logs, discovery sessions and inbox, frozen. `history/README.md` says what's where. The record, not history, is what holds.
 - **The git hooks** are Ledger's own, in `.git/hooks`, written by `ledger init` once per clone.
 
