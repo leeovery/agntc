@@ -393,11 +393,12 @@ describe("add command", () => {
 			return addCommand.options.find((o) => o.long === flag);
 		}
 
-		it("takes --skill names, --pack, --all and the hidden --plugin", () => {
+		it("takes --skill names, --pack, --all, --alone and the hidden --plugin", () => {
 			expect(option("--skill")?.variadic).toBe(true);
 			expect(option("--pack")).toBeDefined();
 			expect(option("--all")).toBeDefined();
 			expect(option("--plugin")?.hidden).toBe(true);
+			expect(option("--alone")).toBeDefined();
 		});
 	});
 
@@ -1201,6 +1202,16 @@ describe("add command", () => {
 						steps: [{ command: "npx agntc add owner/repo/go@main" }],
 					},
 				},
+			]);
+		});
+
+		it("keeps --alone in the add it suggests for a pick gone from its tag", async () => {
+			atRef["go/v0.3.0"] = (dir) => rm(join(dir, "go"), { recursive: true });
+
+			await exitCode(runAdd("owner/repo", { all: true, alone: true }, ui));
+
+			expect(drawn().next[0]!.remedy.steps).toEqual([
+				{ command: "npx agntc add owner/repo/go@main --alone" },
 			]);
 		});
 
