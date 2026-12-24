@@ -1,7 +1,7 @@
 import { entryHead } from "./entry-head.js";
 import { errorMessage } from "./errors.js";
 import { collisionRow } from "./in-the-way-render.js";
-import { type Manifest, removeEntry } from "./manifest.js";
+import { type Manifest, removeEntry, writeManifest } from "./manifest.js";
 import { nukeManifestFiles } from "./nuke-files.js";
 import type { Ui } from "./ui.js";
 
@@ -61,8 +61,9 @@ export async function resolveCollisions(
 }
 
 /**
- * A removal that failed part way. `manifest` drops the entries removed before
- * it and keeps the one that failed, so whatever is left of it stays tracked.
+ * A removal that failed part way. `manifest` drops every entry whose files
+ * went and keeps one whose removal failed, so whatever is left of it stays
+ * tracked.
  */
 export class PartialRemovalError extends Error {
 	constructor(
@@ -74,8 +75,9 @@ export class PartialRemovalError extends Error {
 }
 
 /**
- * Deletes each entry's files and drops it from the manifest. A failed removal
- * throws a `PartialRemovalError`.
+ * Deletes each entry's files and drops it from the manifest, written as each
+ * goes: a signal at a later question exits with nothing after it run. A
+ * failure throws a `PartialRemovalError`.
  */
 export async function removeCollidingEntries(
 	keys: Iterable<string>,
@@ -88,10 +90,11 @@ export async function removeCollidingEntries(
 		if (entry) {
 			try {
 				await nukeManifestFiles(installRoot, entry.files);
+				updatedManifest = removeEntry(updatedManifest, key);
+				await writeManifest(installRoot, updatedManifest);
 			} catch (err) {
 				throw new PartialRemovalError(updatedManifest, err);
 			}
-			updatedManifest = removeEntry(updatedManifest, key);
 		}
 	}
 	return updatedManifest;

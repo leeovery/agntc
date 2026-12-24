@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FoundPack } from "../src/discover.js";
 import {
+	clashWith,
 	type InstallItem,
 	isEmptyPack,
 	itemLabel,
@@ -283,6 +284,50 @@ describe("keyItems", () => {
 				{ key: "owner/repo/lint" },
 			]);
 		});
+	});
+});
+
+describe("clashWith", () => {
+	async function keyed(...items: InstallItem[]) {
+		return Promise.all(
+			items.map(async (item) => {
+				const result = await key([item]);
+				if (!result.ok) {
+					throw new Error(result.message);
+				}
+				return result.items[0]!;
+			}),
+		);
+	}
+
+	it("is null for an item clear of the rest", async () => {
+		const [a, b, c] = await keyed(skill("a"), skill("b"), skill("c"));
+
+		expect(clashWith(c!, [a!, b!], "repo")).toBeNull();
+	});
+
+	it("names both paths where another item claims its place, or has its key, offering no choice", async () => {
+		const [a, b] = await keyed(skill("x/a"), skill("y/a"));
+		expect(clashWith(b!, [a!], "repo")).toBe(
+			"x/a and y/a would both install to .claude/skills/a",
+		);
+
+		const [loose, packed] = await keyed(skill("x/tools"), pack("tools"));
+		expect(clashWith(packed!, [loose!], "repo")).toBe(
+			"x/tools and tools would share the key owner/repo/tools",
+		);
+	});
+
+	it("says an item whose own folders clash can't be installed as it stands", async () => {
+		const [tools] = await keyed(pack("tools"));
+		const claims = ["x", "y"].map((source) => ({
+			target: ".claude/skills/a/",
+			source,
+		}));
+
+		expect(clashWith({ ...tools!, claims }, [], "repo")).toBe(
+			"tools can't be installed as it stands: x and y would both install to .claude/skills/a",
+		);
 	});
 });
 

@@ -5,6 +5,7 @@ import type { Clearance } from "./clear-conflicts.js";
 import { folderName } from "./discover.js";
 import { type InstallItem, itemPath } from "./install-item.js";
 import { homeShortened } from "./scope.js";
+import { memberName } from "./source-parser.js";
 import {
 	formatPackCounts,
 	formatRefLabel,
@@ -12,6 +13,7 @@ import {
 	joinWithAnd,
 	pluralize,
 } from "./summary.js";
+import { ASIDE_JOIN } from "./terminal/layout.js";
 import { LOOKS } from "./terminal/tally.js";
 import type {
 	BlockSubject,
@@ -29,8 +31,20 @@ export interface SourceVersion {
 	constraint?: string;
 }
 
-/** An item's outcome, with the version it resolved to on its own where each pick resolves apart. */
-export type AddOutcome = ItemOutcome & { version?: SourceVersion };
+/**
+ * An item's outcome, with the version it resolved to on its own where each
+ * pick resolves apart, and the keys of the packs that brought a companion.
+ */
+export type AddOutcome = ItemOutcome & {
+	version?: SourceVersion;
+	companionOf?: string[];
+};
+
+/** A companion the run left as it was already installed, and the keys of the packs naming it. */
+export interface KeptCompanion {
+	path: string;
+	by: readonly string[];
+}
 
 /** The source's row head: what it's named by, then its ref and any constraint, dim. */
 export function sourceHead(subject: string, version: SourceVersion): RowHead {
@@ -249,7 +263,8 @@ export function listedRow(
  * Glyph by its worst outcome, or nothing to do when there's none. Outcomes
  * that ended alike carry no glyph of their own; a note always carries its
  * own. A local entry cleared out of an item's way is named as its row named
- * it, shortened against `home`.
+ * it, shortened against `home`. A companion says which packs brought it, and
+ * one in `kept`, already installed, comes last as a note.
  */
 export function addedRow(
 	head: RowHead,
@@ -258,12 +273,13 @@ export function addedRow(
 	notes: readonly SkillNote[],
 	rootName: string,
 	home: string,
+	kept: readonly KeptCompanion[] = [],
 ): Row {
 	const statuses = outcomes.map(outcomeStatus);
 	const alike = new Set(statuses).size <= 1;
 	const told = leftOut(notes);
 	const names = itemNames(
-		[...outcomes, ...told].map(({ path }) => path),
+		[...outcomes, ...told, ...kept].map(({ path }) => path),
 		rootName,
 	);
 	return {
@@ -272,13 +288,30 @@ export function addedRow(
 		detail,
 		...withChildren([
 			...outcomes.map((outcome, index) => ({
-				...names(outcome.path),
+				...withPacks(names(outcome.path), outcome.companionOf),
 				detail: outcomeLines(outcome, notes, home).join("\n"),
 				...(alike ? {} : { status: statuses[index] }),
 			})),
 			...told.map((note) => noteChild(note, names)),
+			...kept.map(({ path, by }) => ({
+				...withPacks(names(path), by),
+				detail: "already installed",
+				status: "note" as const,
+			})),
 		]),
 	};
+}
+
+/** A companion's name, the packs that brought it by name in its aside, after any folder telling it apart. */
+function withPacks(name: ItemName, packs: readonly string[] = []): ItemName {
+	if (packs.length === 0) {
+		return name;
+	}
+	const brought = `with ${joinWithAnd(packs.map(memberName))}`;
+	const aside = [name.aside, brought]
+		.filter((part) => part !== undefined)
+		.join(ASIDE_JOIN);
+	return { ...name, aside };
 }
 
 function withChildren(children: Child[]): Pick<Row, "children"> {

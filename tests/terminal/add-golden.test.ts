@@ -500,6 +500,124 @@ describe("an add over folders released on their own", () => {
 	});
 });
 
+describe("an add of a pack naming companions", () => {
+	const HEAD_SHA = "a1b2c3d".padEnd(40, "0");
+	const SOURCE = "acme/agentic-skills";
+
+	beforeEach(async () => {
+		await upstream({
+			"laravel/agntc.json": { ...PACK, with: ["engineering"] },
+			"laravel/skills/eloquent/SKILL.md": "",
+			"laravel/skills/queues/SKILL.md": "",
+			"react/agntc.json": { ...PACK, with: ["engineering"] },
+			"react/skills/hooks/SKILL.md": "",
+			"engineering/agntc.json": PACK,
+			"engineering/skills/testing/SKILL.md": "",
+			"engineering/skills/review/SKILL.md": "",
+			"engineering/agents/reviewer.md": "",
+		});
+		vi.mocked(fetchRemoteTags).mockResolvedValue([
+			"laravel/v0.3.1",
+			"react/v0.2.0",
+			"engineering/v0.4.0",
+		]);
+		vi.mocked(cloneSource).mockImplementation(async ({ ref }) => {
+			const tempDir = await mkdtemp(join(testDir, "clone-"));
+			await cp(upstreamDir, tempDir, { recursive: true });
+			return { tempDir, commit: ref === null ? HEAD_SHA : SHA };
+		});
+	});
+
+	it("hangs the companion after the pack added, its version its own and what brought it dim before it", async () => {
+		expect(await drawn({ source: `${SOURCE}/laravel` })).toEqual([
+			HEADER,
+			"",
+			" ✓ acme/agentic-skills   laravel/v0.3.1 ^0.3.1",
+			"                                             1 pack",
+			"   ├─ laravel                                pack · 2 skills",
+			"   └─ engineering                            with laravel · engineering/v0.4.0 ^0.4.0 · pack ·",
+			"                                             2 skills, 1 agent",
+			...close("2 installed"),
+		]);
+	});
+
+	it("counts picks alone on the source's row, and what installed in the tally", async () => {
+		const { ended } = await session({
+			source: SOURCE,
+			answer: [KEY.down, KEY.space, KEY.down, KEY.space, KEY.enter],
+		});
+
+		expect(ended).toEqual([
+			HEADER,
+			"",
+			" ✓ acme/agentic-skills   a1b2c3d   2 of 3 installed",
+			"   ├─ laravel                      laravel/v0.3.1 ^0.3.1 · pack · 2 skills",
+			"   ├─ react                        react/v0.2.0 ^0.2.0 · pack · 1 skill",
+			"   └─ engineering                  with laravel and react · engineering/v0.4.0 ^0.4.0 · pack ·",
+			"                                   2 skills, 1 agent",
+			...close("3 installed"),
+		]);
+	});
+
+	it("says a companion is already installed, as a note", async () => {
+		await drawn({ source: `${SOURCE}/engineering` });
+
+		expect(await drawn({ source: `${SOURCE}/laravel` })).toEqual([
+			HEADER,
+			"",
+			" ✓ acme/agentic-skills   laravel/v0.3.1 ^0.3.1",
+			"                                             1 pack",
+			"   ├─ laravel                                pack · 2 skills",
+			"   └─ · engineering                          with laravel · already installed",
+		]);
+	});
+
+	it("fails a companion alone, its remedy under Next", async () => {
+		await write(projectDir, {
+			".agntc/manifest.json": {
+				[`${SOURCE}/engineering`]: {
+					ref: null,
+					commit: SHA,
+					installedAt: "2026-01-01T00:00:00.000Z",
+					files: [".claude/skills/other/"],
+					type: "skill",
+					cloneUrl: `https://github.com/${SOURCE}.git`,
+					sourceSubpath: "skills/engineering",
+				},
+			},
+		});
+
+		expect(await drawn({ source: `${SOURCE}/laravel` })).toEqual([
+			HEADER,
+			"",
+			" ✗ acme/agentic-skills   laravel/v0.3.1 ^0.3.1",
+			"                                             1 pack",
+			"   ├─ ✓ laravel                              pack · 2 skills",
+			"   └─ ✗ engineering                          with laravel · already installed from",
+			"                                             skills/engineering, as a skill",
+			"",
+			" Next",
+			"   acme/agentic-skills/engineering — to replace it:",
+			"     npx agntc remove acme/agentic-skills/engineering",
+			"     then add again",
+			...close("1 installed  ·  1 failed"),
+		]);
+	});
+
+	it("notes the companions a pack added by its own local folder can't reach", async () => {
+		vi.mocked(homedir).mockReturnValue(testDir);
+
+		expect(await drawn({ source: join(upstreamDir, "laravel") })).toEqual([
+			HEADER,
+			"",
+			" ✓ ~/upstream/laravel   local   1 pack",
+			"   └─ laravel                   pack · 2 skills",
+			" · laravel names engineering to install with it, but only laravel's own folder was added, so",
+			"   nothing beside it could be reached",
+		]);
+	});
+});
+
 describe("an add with files in the way", () => {
 	it("asks about another entry's under its row where the menu was, then says on the source's row whose went", async () => {
 		await upstream({ "a/SKILL.md": "", "b/SKILL.md": "" });

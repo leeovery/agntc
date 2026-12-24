@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { declaresPack, readConfig } from "../src/config.js";
+import { declaresPack, readConfig, readWith } from "../src/config.js";
 
 vi.mock("node:fs/promises");
 
@@ -169,6 +169,28 @@ describe("readConfig", () => {
 			path.join("/my/repo", "agntc.json"),
 			"utf-8",
 		);
+	});
+});
+
+describe("readWith", () => {
+	const holds = (content: string) =>
+		vi.mocked(fs.readFile).mockResolvedValue(content);
+
+	it("gives the value as the file has it, unchecked, whatever the type", async () => {
+		holds(JSON.stringify({ type: "pack", with: ["engineering"] }));
+		expect(await readWith("/some/dir")).toEqual(["engineering"]);
+		expect(await readConfig("/some/dir")).toEqual({ type: "pack" });
+
+		holds(JSON.stringify({ with: "engineering" }));
+		expect(await readWith("/some/dir")).toBe("engineering");
+	});
+
+	it("is undefined where there's none, or nothing to read", async () => {
+		holds(JSON.stringify({ type: "pack" }));
+		expect(await readWith("/some/dir")).toBeUndefined();
+
+		holds("{bad json}");
+		expect(await readWith("/some/dir")).toBeUndefined();
 	});
 });
 

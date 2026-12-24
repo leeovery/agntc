@@ -88,6 +88,18 @@ describe("selectionFromFlags", () => {
 		});
 	});
 
+	it.each([
+		[{}, { kind: "auto" }],
+		[{ all: true }, { kind: "all" }],
+		[{ pack: true }, { kind: "pack" }],
+		[{ skill: ["a"] }, { kind: "skills", names: ["a"] }],
+	])("takes --alone with %o", (flags, selection) => {
+		expect(selectionFromFlags({ alone: true, ...flags })).toEqual({
+			ok: true,
+			selection,
+		});
+	});
+
 	it("refuses --skill with --pack, naming both", () => {
 		expect(selectionFromFlags({ skill: ["a"], pack: true })).toEqual({
 			ok: false,
@@ -125,6 +137,7 @@ describe("selectionFromFlags", () => {
 	it.each([
 		[{ skill: ["a"] }, "--skill and --list can't be combined"],
 		[{ all: true }, "--all and --list can't be combined"],
+		[{ alone: true }, "--alone and --list can't be combined"],
 	])("refuses --list with %o", (flags, message) => {
 		expect(selectionFromFlags({ list: true, ...flags })).toEqual({
 			ok: false,

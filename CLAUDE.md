@@ -6,7 +6,7 @@ agntc is a CLI that installs Claude skills, agents and hooks from git repos and 
 
 ## Commands
 
-- `add <source>` — walk the source, install one thing directly or offer a menu of several. `--skill <names...>`, `--pack` (`--plugin` hidden alias), `--all`, `--list`, `--overwrite`.
+- `add <source>` — walk the source, install one thing directly or offer a menu of several. `--skill <names...>`, `--pack` (`--plugin` hidden alias), `--all`, `--alone`, `--list`, `--overwrite`.
 - `update [key]` — nuke-and-reinstall within each version constraint; `-y` removes what's gone upstream.
 - `list` — dashboard with update status and actions (update, change version, remove).
 - `remove [key]` — a key, or every key under a prefix; a picker without one; `-y` skips the confirmation.
@@ -19,14 +19,15 @@ agntc is a CLI that installs Claude skills, agents and hooks from git repos and 
 - `src/command-action.ts` — resolves the mode, builds the matching `Ui`, writes the machine document, maps `ExitSignal` to the exit code.
 - `src/ui.ts` — the `Ui` interface, `MachineUi`, prompt shapes and tallies. `src/terminal/` — `TerminalUi` and its renderer (layout, rows, tasks, Next, close, signals, the prompts on `@clack/core`).
 - `src/*-render.ts` — the rows each command draws; `src/documents.ts` — each command's JSON body.
-- The rest of `src/` is the domain: discovery (`discover.ts`, `choose-items.ts`), keys and items (`install-item.ts`), copying and its safety (`copy-*.ts`, `install-paths.ts`, `nuke-files.ts`), conflicts (`clear-conflicts.ts`, `collision-*`, `unmanaged-*`), update (`clone-reinstall.ts`, `nuke-reinstall-pipeline.ts`, `update-groups.ts`, `update-check*.ts`, `version-resolve.ts`), the manifest (`manifest.ts`), git (`git-*.ts`).
+- The rest of `src/` is the domain: discovery (`discover.ts`, `choose-items.ts`), what `add` read and at which version (`fetched-source.ts`), companions (`companions.ts`), keys and items (`install-item.ts`), copying and its safety (`copy-*.ts`, `install-paths.ts`, `nuke-files.ts`), conflicts (`clear-conflicts.ts`, `collision-*`, `unmanaged-*`), update (`clone-reinstall.ts`, `nuke-reinstall-pipeline.ts`, `update-groups.ts`, `update-check*.ts`, `version-resolve.ts`), the manifest (`manifest.ts`), git (`git-*.ts`).
 - `tests/` holds a test file per module; `tests/terminal/` the renderer's tests and the `*-golden` tests of whole runs.
 
 ## Concepts
 
 - **Skill** — a folder with `SKILL.md`. Everything inside belongs to it. Installs to `.claude/skills/<folder>/`.
-- **Pack** — skills plus the pack's own top-level `agents/` (`.md` files) and `hooks/` (every entry), installed, updated and removed as one entry. Always **declared**, never inferred from shape: `{"type": "pack"}` in `agntc.json` (legacy `"plugin"` reads as pack), or `--pack` on the added path. `agntc.json` is optional and carries only `type`.
+- **Pack** — skills plus the pack's own top-level `agents/` (`.md` files) and `hooks/` (every entry), installed, updated and removed as one entry. Always **declared**, never inferred from shape: `{"type": "pack"}` in `agntc.json` (legacy `"plugin"` reads as pack), or `--pack` on the added path. `agntc.json` is optional and carries only `type` and `with`.
 - **Support folder** — a folder in a pack's own `skills/` that holds no skill. Installs whole as `.claude/skills/<name>/` and claims its target as a skill does, but is never a skill: no `--skill` match, no entry, no moved-skill candidate, never absorbed. A folder there that holds skills deeper down is a category, read the same way.
+- **Companion** — a pack another pack of its source names in `with`, as `"with": ["engineering"]`, each a path from the source's root. `add` installs it with the pack that names it, as an entry of its own; nothing records what brought it.
 - **Stray** — a non-pack folder with `agents/` or `hooks/`. Gets a notice with the `--pack` line; agents and hooks install only as part of a pack.
 - **Key** — a manifest entry's name. Root item → the source key (`owner/repo`, or the local root); loose skill → `<source>/<folder>` with `sourceSubpath` when the path differs; pack → `<source>/<path>`. `keyItem` is the one rule `add` and `update` share. A remote source key is the repo's full path, `group/sub/repo` for a GitLab subgroup, and where a key's repo ends is read from the entry's clone URL.
 - **Manifest entry** — `.agntc/manifest.json`, keyed by key: ref, commit (null for local), files (folders end in `/`), `type`, cloneUrl, `constraint?`, `sourceSubpath?`, `localRoot?`. `files` drives removal and reinstall.
@@ -48,6 +49,8 @@ agntc is a CLI that installs Claude skills, agents and hooks from git repos and 
 **Walk.** From the added path (repo root, `owner/repo/path`, tree URL path or local path): `SKILL.md` → skill, not entered; a pack declaration → pack, not entered; anything else descended, to depth 5. A git URL's repo ends at a segment ending `.git`, or before GitLab's `/-/`; without either, after two segments. Hidden folders, `node_modules`, `dist`, `build`, `vendor` and linked folders are skipped. `SKILL.md` plus a pack declaration is a skill, with a warning.
 
 **Choosing.** One item installs without a menu; several give a menu (packs, then loose skills, each in path order and named by its folder, the folder it sits in leading the hint where two items share a name; a pack is never split). `--skill` matches anywhere, packs included, and a skill taken from a pack installs loose, without its support folders, with a note. Duplicate names and two items claiming one install path are refused. `--skill`/`--pack`/`--all` are exclusive; `--list` combines only with `--pack`. Skills an installed pack from the same source already holds are left out.
+
+**Companions** (`companions.ts`). Every pack `add` installs brings the companions it names at the version installed, unless `--alone`; loose skills bring none, and a companion's own aren't followed. A companion is what a bare `add` of its path would install, whatever version was typed for the pack, and one already installed is left as it is. It never stops or replaces what was asked for: it's dropped with a pack that stops, and where it's missing, fails or claims a path of the run's, it alone fails. A pack that's a local source's root has nothing beside it, so its companions are only noted. `update`, `remove` and `list` know nothing of them.
 
 **Asset routing.** Skills and support folders → `.claude/skills/<folder>/` (flat); a pack's agents → `.claude/agents/`; its hooks → `.claude/hooks/`. Paths are relative to the install root.
 
