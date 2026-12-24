@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 import { Command, Option } from "commander";
 import {
 	absorptionNote,
@@ -61,21 +61,11 @@ import {
 import { computeClaims } from "../compute-incoming-files.js";
 import { checkItemLinks, copyItem } from "../copy-item.js";
 import { packCounts } from "../copy-pack.js";
-import { type CopySource, PathTraversalError } from "../copy-safety.js";
-import {
-	type Discovery,
-	discover,
-	PackConflictError,
-	StartPathError,
-} from "../discover.js";
+import type { CopySource } from "../copy-safety.js";
+import { type Discovery, discover, StartPathError } from "../discover.js";
 import { addBody, listingBody, type SourceJson } from "../documents.js";
 import { entryHead } from "../entry-head.js";
-import {
-	installedFrom,
-	isSameSource,
-	type SourceId,
-	sourceIdOf,
-} from "../entry-source.js";
+import type { SourceId } from "../entry-source.js";
 import { errorMessage } from "../errors.js";
 import { ExitSignal } from "../exit-signal.js";
 import {
@@ -93,8 +83,8 @@ import {
 	type Unmet,
 	versionOf,
 } from "../fetched-source.js";
-import { cleanupTempDir, cloneSource, reachError } from "../git-clone.js";
-import { fetchDefaultBranch, fetchRemoteTags } from "../git-utils.js";
+import { cleanupTempDir, cloneSource } from "../git-clone.js";
+import { fetchDefaultBranch } from "../git-utils.js";
 import {
 	clashLines,
 	type InstallItem,
@@ -110,7 +100,6 @@ import {
 	addEntry,
 	buildManifestEntry,
 	type Manifest,
-	type ManifestEntry,
 	readManifest,
 	removeEntry,
 	writeManifest,
@@ -123,7 +112,6 @@ import {
 	sentence,
 } from "../message.js";
 import { nukeManifestFiles } from "../nuke-files.js";
-import { readTag, releasableOf, releasables } from "../release-tags.js";
 import {
 	agntcCommand,
 	homeShortened,
@@ -136,7 +124,6 @@ import {
 	locateSource,
 	type ParsedSource,
 	parseSource,
-	resolveCloneUrl,
 } from "../source-parser.js";
 import type { ItemIdentity, ItemOutcome } from "../summary.js";
 import { adviceItem, remedyItem } from "../terminal/next.js";
@@ -148,7 +135,6 @@ import {
 	stoppingUi,
 	type Ui,
 } from "../ui.js";
-import { resolveLatestVersion, resolveVersion } from "../version-resolve.js";
 
 export interface AddOptions extends SelectionFlags {
 	/** Replace files in the way without asking. */
