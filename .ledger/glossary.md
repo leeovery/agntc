@@ -6,6 +6,7 @@ agntc's own words, one meaning each.
 - **Skill:** a folder with a `SKILL.md`; everything inside it belongs to it (D616).
 - **Loose skill:** a skill installed as an entry of its own, outside any pack (D616).
 - **Pack:** a set of skills, with the pack's own agents and hooks, installed, updated and removed as one entry; always declared, never inferred (D616).
+- **Companion:** a pack another pack names in its `agntc.json`, installed with it from the same source (D3e4ku).
 - **Support folder:** a folder in a pack's `skills/` that holds no skill; it installs whole, but is never a skill (D616).
 - **Stray:** a folder with `agents/` or `hooks/` that isn't a pack, whose agents and hooks agntc doesn't install (D616).
 - **Item:** a skill or pack the walk finds in a source, one line of the menu (D616).

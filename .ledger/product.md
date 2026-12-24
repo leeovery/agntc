@@ -21,7 +21,8 @@ The decisions came across from Agentic Workflows on 13 Dec 2026, replayed from i
 - A skill is a folder with `SKILL.md`, and everything in it belongs to it, its own `agents/` included; it is copied whole (D279, D616).
 - A pack is a set of skills, with the pack's own top-level `agents/` and `hooks/`, installed, updated and removed as one entry. It is always declared, never inferred from shape: `{"type": "pack"}` in its folder's `agntc.json`, or `--pack` on the path added. Packs don't nest (D616).
 - A folder in a pack's `skills/` that holds no skill is a support folder: it installs whole beside the skills, but is never a skill. A folder with `agents/` or `hooks/` that isn't a pack is a stray: agntc says so and prints the `--pack` line that would install it (D616).
-- `agntc.json` is optional and carries only `type`; its presence alone says nothing, unknown keys are ignored, and a malformed one is ignored with a warning (D615, D260, D263).
+- `agntc.json` is optional and carries `type` and, for a pack, `with`; its presence alone says nothing, unknown keys are ignored, and a malformed one is ignored with a warning (D615, D3e4ku, D260, D263).
+- A pack may name companions, packs of its source that install with it, each by its path from the source's root: `"with": ["engineering"]`. One level only (D3e4ku). They are read at the version installed, and each must be a pack; a pack added by its own local folder has nothing beside it, so a note names them (D9hxwb (Claude's call)).
 - A skill's identity is its folder name; frontmatter is read only for display and for `--skill` to match, and a skill with no name or description installs all the same (D277, D281, D618).
 - Open: what validation agntc applies to skills, content and config from arbitrary repos (Q85), and whether it installs from website indexes too (Q155).
 
@@ -39,6 +40,7 @@ The decisions came across from Agentic Workflows on 13 Dec 2026, replayed from i
 - Keys: a root item takes the source's key (`owner/repo`, or the local root); a loose skill `<source>/<folder>`; a pack `<source>/<path>`. `add` and `update` key items by one rule (D617).
 - A remote source is the same source by the repo its clone URL names, so HTTPS and SSH of one repo match; two local roots match only when equal (D617).
 - Moving from Claude Manager needs no tooling: re-add with agntc, and removing the old tool is the user's job (D148, D149).
+- A companion installs as an entry of its own, at its own latest release; one already installed is left as it is, removing the pack that brought it leaves it, and `update` never adds one (D7py42). It comes only with a pack that passed its checks, and fails alone where it claims an install path of the same run (D9hnef (Claude's call)).
 
 ## Agents
 
@@ -83,6 +85,7 @@ The decisions came across from Agentic Workflows on 13 Dec 2026, replayed from i
 - `add <source>` installs one thing found without a menu; several give a menu, packs first then loose skills, each in path order and named by its folder, never splitting a pack (D616).
 - `add` flags: `--skill <names...>` matches anywhere, packs included, a skill taken from a pack installing loose with a note; `--pack`, with `--plugin` its hidden alias; `--all`; `--list`, which shows what a source holds and installs nothing; `--overwrite` (D616, D619).
 - `remove` takes a key, or every key under a prefix, or offers a picker; it confirms unless `-y` is given, and removes recorded files only, edits and all (D111, D114, D115, D116, D617, D621).
+- Adding a pack brings its companions without asking, unless `--alone` is given; `--skill` brings none, and a companion that fails doesn't stop the pack (D3k563).
 - `update [key]` updates everything, a key or every key under a prefix, with no picker (D117, D617).
 - `list` is a dashboard grouped by repo: each install's kind, version and state, its detail view and actions, which work as the commands do; change version is offered on any install at a version tag (D128, D645, D639, D136, D137, D620).
 - `-g` on `add`, `update`, `list` and `remove` works at `~/.claude/`, with the manifest at `~/.agntc/manifest.json`; a command stays within one scope (D614).
