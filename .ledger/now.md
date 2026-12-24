@@ -2,4 +2,4 @@
 
 Phase: built and released; changes come as features and fixes, each from its decisions or a spec.
 
-- **Moving onto Ledger:** the design record came across from Agentic Workflows by replaying its event stream, brought up to date with v2's decisions and agreed by Lee; the pull request waits on review, then Workflows' state branch stays as an archive.
+- **Packs that install together:** a pack naming the packs from its source that install with it, as `laravel` naming `engineering` in agentic-skills. Lee chose automatic, with a flag to skip; the details wait on him to lock in, then it's built as one pull request (Q8avvt). SitRep session sr-2kzav3.
