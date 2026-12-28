@@ -33,6 +33,8 @@ export interface SelectionFlags {
 	all?: boolean;
 	/** Show what the source holds instead of installing. */
 	list?: boolean;
+	/** Leave out the companions the packs name. */
+	alone?: boolean;
 }
 
 export type SelectionResult =
@@ -116,6 +118,9 @@ export function selectionFromFlags(flags: SelectionFlags): SelectionResult {
 	}
 	if (flags.list && selector !== undefined && selector !== packFlag) {
 		return clash([selector, "--list"]);
+	}
+	if (flags.list && flags.alone) {
+		return clash(["--alone", "--list"]);
 	}
 	if (flags.skill !== undefined) {
 		return { ok: true, selection: { kind: "skills", names: flags.skill } };

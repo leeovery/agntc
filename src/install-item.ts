@@ -87,10 +87,26 @@ export function clashLines(
 	keyed: readonly KeyedItem[],
 	rootName: string,
 ): string[] {
-	const targetClashes = findTargetClashLines(keyed, rootName);
-	return targetClashes.length > 0
-		? targetClashes
-		: findKeyClashes(keyed, rootName);
+	const own = ownClashes(keyed, rootName);
+	return own.length > 0
+		? own
+		: sharedClashes(keyed, rootName).map((clash) => `${clash} — choose one`);
+}
+
+/**
+ * Why `item` can't install beside `others`, which install together: its own
+ * folders, or its and another's, claiming one place, or a key one of them
+ * has. Null where it can.
+ */
+export function clashWith(
+	item: KeyedItem,
+	others: readonly KeyedItem[],
+	rootName: string,
+): string | null {
+	const own = ownClashes([item], rootName);
+	const clashes =
+		own.length > 0 ? own : sharedClashes([...others, item], rootName);
+	return clashes.length === 0 ? null : clashes.join("; ");
 }
 
 /**
@@ -114,26 +130,27 @@ function itemKeySuffix(item: InstallItem): string {
 }
 
 /**
- * An item whose own folders would install to one place first: no choice of
- * items mends that, so it can't be installed as it stands. Failing that, two
- * items claiming one place, where choosing one does.
+ * The items whose own folders would install to one place: no choice of items
+ * mends that, so such an item can't be installed as it stands.
  */
-function findTargetClashLines(
-	keyed: readonly KeyedItem[],
-	rootName: string,
-): string[] {
-	const own = keyed.flatMap(({ item, claims }) =>
+function ownClashes(keyed: readonly KeyedItem[], rootName: string): string[] {
+	return keyed.flatMap(({ item, claims }) =>
 		findTargetClashes(claims).map(
 			(clash) =>
 				`${itemLabel(item, rootName)} can't be installed as it stands: ${describeClash(clash)}`,
 		),
 	);
-	if (own.length > 0) {
-		return own;
-	}
-	return findTargetClashes(keyed.flatMap(({ claims }) => claims)).map(
-		(clash) => `${describeClash(clash)} — choose one`,
-	);
+}
+
+/** Two items claiming one place or, failing that, sharing a key. */
+function sharedClashes(
+	keyed: readonly KeyedItem[],
+	rootName: string,
+): string[] {
+	const targets = findTargetClashes(keyed.flatMap(({ claims }) => claims));
+	return targets.length > 0
+		? targets.map(describeClash)
+		: findKeyClashes(keyed, rootName);
 }
 
 function findKeyClashes(
@@ -148,7 +165,6 @@ function findKeyClashes(
 	return [...labelsByKey]
 		.filter(([, labels]) => labels.length > 1)
 		.map(
-			([key, labels]) =>
-				`${joinWithAnd(labels)} would share the key ${key} — choose one`,
+			([key, labels]) => `${joinWithAnd(labels)} would share the key ${key}`,
 		);
 }

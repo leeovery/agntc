@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Manifest } from "../src/manifest.js";
+import { type Manifest, writeManifest } from "../src/manifest.js";
 
 // Mock nukeManifestFiles
 vi.mock("../src/nuke-files.js", () => ({
 	nukeManifestFiles: vi.fn().mockResolvedValue({ removed: [], skipped: [] }),
+}));
+
+vi.mock("../src/manifest.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../src/manifest.js")>()),
+	writeManifest: vi.fn(),
 }));
 
 import {
@@ -380,6 +385,45 @@ describe("resolveCollisions", () => {
 });
 
 describe("removeCollidingEntries", () => {
+	it("writes the manifest as each entry's files go, before the next removal", async () => {
+		const a = makeEntry({ files: [".claude/skills/a/"] });
+		const b = makeEntry({ files: [".claude/skills/b/"] });
+		const kept = makeEntry();
+		const steps: unknown[] = [];
+		mockedNuke.mockImplementation(async (_, files) => {
+			steps.push(files);
+			return { removed: files, skipped: [] };
+		});
+		vi.mocked(writeManifest).mockImplementation(async (root, manifest) => {
+			steps.push([root, Object.keys(manifest)]);
+		});
+
+		await removeCollidingEntries(["a", "b"], { a, b, kept }, "/project");
+
+		expect(steps).toEqual([
+			a.files,
+			["/project", ["b", "kept"]],
+			b.files,
+			["/project", ["kept"]],
+		]);
+	});
+
+	it("keeps an entry whose files went out of the manifest it throws with, where the write fails", async () => {
+		vi.mocked(writeManifest).mockRejectedValueOnce(new Error("disk full"));
+
+		const err = await removeCollidingEntries(
+			["a"],
+			{ a: makeEntry(), kept: makeEntry() },
+			"/project",
+		).catch((thrown: unknown) => thrown);
+
+		expect(err).toBeInstanceOf(PartialRemovalError);
+		expect((err as PartialRemovalError).message).toBe("disk full");
+		expect(Object.keys((err as PartialRemovalError).manifest)).toEqual([
+			"kept",
+		]);
+	});
+
 	const entry = (files: string[]) =>
 		makeEntry({
 			ref: "main",

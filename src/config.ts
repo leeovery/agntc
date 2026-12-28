@@ -22,6 +22,19 @@ export async function readConfig(
 	dir: string,
 	options?: ReadConfigOptions,
 ): Promise<AgntcConfig | null> {
+	const type = (await readFields(dir, options))?.type;
+	return typeof type === "string" ? { type } : null;
+}
+
+/** What a folder's config gives as `with`, unchecked; undefined where it has none. */
+export async function readWith(dir: string): Promise<unknown> {
+	return (await readFields(dir))?.with;
+}
+
+async function readFields(
+	dir: string,
+	options?: ReadConfigOptions,
+): Promise<Record<string, unknown> | null> {
 	const filePath = join(dir, "agntc.json");
 
 	let raw: string;
@@ -42,10 +55,7 @@ export async function readConfig(
 		return null;
 	}
 
-	if (typeof parsed !== "object" || parsed === null) {
-		return null;
-	}
-
-	const { type } = parsed as { type?: unknown };
-	return typeof type === "string" ? { type } : null;
+	return typeof parsed === "object" && parsed !== null
+		? (parsed as Record<string, unknown>)
+		: null;
 }

@@ -26,6 +26,15 @@ Where a terminal run would ask, the command stops and its `error` names the flag
 | Remove what's gone upstream | `update -y` | Kept and reported; exit 0 |
 | What to scaffold | `init <type> -y` | `init` stops |
 
+## Packs that bring others
+
+A pack can name other packs of its source to install with it. `add` brings them here as it does at a terminal; `--alone` leaves them out. Each is an item of its own in the document:
+
+- `companionOf`: the keys of the packs that brought it. Only an item brought this way has it.
+- `ref`, `commit` and `constraint`: its own version, which can differ from the pack's. An item from a local folder has none.
+
+One that's already installed is left as it is, with a line in `notes`. One that can't install fails on its own: the pack still installs, and the exit code is 1.
+
 ## Exit codes
 
 - `0`: everything asked for was done.

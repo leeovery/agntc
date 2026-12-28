@@ -495,6 +495,51 @@ describe("addedRow", () => {
 		]);
 	});
 
+	it("leads a companion with the packs that brought it, after the folder telling it apart, installed or not", () => {
+		const row = addedRow(
+			HEAD,
+			"1 pack",
+			[
+				pack("laravel", { skills: 1 }),
+				{
+					...pack("x/tools", { skills: 1 }),
+					companionOf: ["owner/repo/laravel", "owner/repo/react"],
+					version: { ref: "v1.0.0", commit: "abc", constraint: "^1.0.0" },
+				},
+				{
+					...failed("y/tools", "disk full"),
+					companionOf: ["owner/repo/laravel"],
+				},
+			],
+			[],
+			ROOT,
+			HOME,
+			[{ path: "engineering", by: ["owner/repo/laravel"] }],
+		);
+
+		expect(row.children).toEqual([
+			{ name: "laravel", detail: "pack · 1 skill", status: "done" },
+			{
+				name: "tools",
+				aside: "x · with laravel and react",
+				detail: "v1.0.0 ^1.0.0 · pack · 1 skill",
+				status: "done",
+			},
+			{
+				name: "tools",
+				aside: "y · with laravel",
+				detail: "disk full",
+				status: "failed",
+			},
+			{
+				name: "engineering",
+				aside: "with laravel",
+				detail: "already installed",
+				status: "note",
+			},
+		]);
+	});
+
 	it("names each item and note by its folder, the folder it sits in aside where another the row shows shares the name", () => {
 		const row = addedRow(
 			HEAD,

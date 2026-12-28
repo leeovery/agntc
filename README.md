@@ -75,7 +75,7 @@ Point it at a repo. One thing found installs straight away; several give you a m
 <img src="art/add.webp" alt="add acme/team-skills: the source's row, with the menu of its pack and loose skills asked under it" width="840">
 
 ```bash
-npx agntc@latest add <source> [--skill <names...> | --pack | --all] [--list] [--overwrite] [-g] [--json]
+npx agntc@latest add <source> [--skill <names...> | --pack | --all] [--alone] [--list] [--overwrite] [-g] [--json]
 ```
 
 | Flag | What it does |
@@ -83,6 +83,7 @@ npx agntc@latest add <source> [--skill <names...> | --pack | --all] [--list] [--
 | `--skill <names...>` | Install only the skills you name |
 | `--pack` | Install the folder you point at as one pack |
 | `--all` | Install everything, without a menu |
+| `--alone` | Leave out the packs a pack brings with it |
 | `--list` | Show what's there without installing anything |
 | `--overwrite` | Replace files in the way without asking |
 
@@ -161,6 +162,14 @@ laravel/
 ```
 
 `npx agntc@latest init pack` sets this up for you.
+
+A pack can bring others from the same repo with it. Name them in `with`, each by its path from the repo root:
+
+```json
+{"type": "pack", "with": ["engineering"]}
+```
+
+Adding `laravel` then adds `engineering` too, at its own latest release, as an install of its own. One that's already installed is left as it is. Removing `laravel` later leaves `engineering` in place, and `--alone` adds `laravel` without it.
 
 Releases are git tags. A plain tag such as `v1.2.0` versions everything in the repo. To release one folder on its own, tag it `laravel/v1.2.0` from the repo root, as mint does. Installs from inside `laravel/` then follow its own tags, with the plain tags from before its first release as its history, and the rest of the repo keeps following the plain ones.
 

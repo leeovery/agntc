@@ -30,6 +30,8 @@ export interface AddItemJson {
 	ref?: string | null;
 	commit?: string | null;
 	constraint?: string | null;
+	/** The keys of the packs that brought a companion. */
+	companionOf?: string[];
 	files?: string[];
 	reason?: string;
 	flags?: string[];
@@ -44,7 +46,7 @@ export function addBody(source: SourceJson, outcomes: AddOutcome[]): AddBody {
 }
 
 function addItem(outcome: AddOutcome): AddItemJson {
-	const { key, kind, path, status, version } = outcome;
+	const { key, kind, path, status, version, companionOf } = outcome;
 	const item: AddItemJson = {
 		key,
 		type: kind,
@@ -57,6 +59,7 @@ function addItem(outcome: AddOutcome): AddItemJson {
 					commit: version.commit,
 					constraint: version.constraint ?? null,
 				}),
+		...(companionOf === undefined ? {} : { companionOf }),
 	};
 	if (outcome.status === "installed") {
 		return { ...item, files: outcome.files };
