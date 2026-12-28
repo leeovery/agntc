@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-28
+
+Adding a pack now also installs the other packs it asks to bring with it.
+
+✨ Added
+- A pack can name other packs from its source in `agntc.json` (`"with": [...]`), and `add` installs each at its own latest release as a separate entry, unless you pass `--alone`.
+
+🐛 Fixed
+- Closing the terminal at a later prompt, after agreeing to remove an install in the way, no longer leaves it listed as installed with its files gone.
+- When `update` stops an entry because another holds its new key, and that other entry moves or goes later in the same run, it now advises running `update` again rather than removing an entry that's no longer there.
+
 ## [0.7.0] - 2026-12-15
 
 Install each folder of a repo at its own release version, and use repos in GitLab subgroups.
