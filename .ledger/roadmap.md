@@ -13,3 +13,4 @@ Nothing is queued.
 - Whether update checks run on their own, on the next command or from a session hook (Q32).
 - Whether a group's members reinstall in parallel from the shared clone (Q107).
 - Whether many parallel update checks need caching (Q34).
+- What `add` records when a signal, such as Ctrl-C, stops it while it copies: an entry can be left recorded with its files missing, or files with no entry (Q4s3ds).

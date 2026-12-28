@@ -41,6 +41,7 @@ The decisions came across from Agentic Workflows on 13 Dec 2026, replayed from i
 - A remote source is the same source by the repo its clone URL names, so HTTPS and SSH of one repo match; two local roots match only when equal (D617).
 - Moving from Claude Manager needs no tooling: re-add with agntc, and removing the old tool is the user's job (D148, D149).
 - A companion installs as an entry of its own, at its own latest release; one already installed is left as it is, removing the pack that brought it leaves it, and `update` never adds one (D7py42). It comes only with a pack that passed its checks, and fails alone where it claims an install path of the same run (D9hnef (Claude's call)).
+- Open: what `add` records when a signal stops it while it copies (Q4s3ds).
 
 ## Agents
 
